@@ -619,4 +619,13 @@ class ApacheTransporterTest extends HttpTransporterTest {
             assertArrayEquals(new char[secret.length], secret);
         }
     }
+
+    @Test
+    void testCanHandleHttpProtocolsOnly() {
+        ApacheTransporterFactory factory =
+                new ApacheTransporterFactory(standardChecksumExtractor(), new PathProcessorSupport());
+        assertTrue(factory.canHandle("http"));
+        assertTrue(factory.canHandle("HTTPS"));
+        assertFalse(factory.canHandle("file"));
+    }
 }
