@@ -33,6 +33,22 @@ import org.eclipse.aether.transfer.NoRepositoryConnectorException;
 public interface RepositoryConnectorProvider {
 
     /**
+     * Tries to create a repository connector for the specified remote repository and intent.
+     *
+     * @param session The repository system session from which to configure the connector, must not be {@code null}.
+     * @param repository The remote repository to create a connector for, must not be {@code null}.
+     * @param purpose The intended use of the repository, must not be {@code null}.
+     * @return The connector for the given repository, never {@code null}.
+     * @throws NoRepositoryConnectorException If no available factory can create a connector for the specified remote
+     *             repository.
+     */
+    default RepositoryConnector newRepositoryConnector(
+            RepositorySystemSession session, RemoteRepository repository, RemoteRepository.Intent purpose)
+            throws NoRepositoryConnectorException {
+        return newRepositoryConnector(session, repository);
+    }
+
+    /**
      * Tries to create a repository connector for the specified remote repository.
      *
      * @param session The repository system session from which to configure the connector, must not be {@code null}.

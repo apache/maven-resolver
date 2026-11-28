@@ -63,6 +63,15 @@ public class DefaultRepositoryConnectorProvider implements RepositoryConnectorPr
     public RepositoryConnector newRepositoryConnector(RepositorySystemSession session, RemoteRepository repository)
             throws NoRepositoryConnectorException {
         requireNonNull(repository, "remote repository cannot be null");
+        return newRepositoryConnector(session, repository, repository.getIntent());
+    }
+
+    @Override
+    public RepositoryConnector newRepositoryConnector(
+            RepositorySystemSession session, RemoteRepository repository, RemoteRepository.Intent purpose)
+            throws NoRepositoryConnectorException {
+        requireNonNull(repository, "remote repository cannot be null");
+        requireNonNull(purpose, "repository purpose cannot be null");
 
         if (repository.isBlocked()) {
             if (repository.getMirroredRepositories().isEmpty()) {
@@ -81,7 +90,7 @@ public class DefaultRepositoryConnectorProvider implements RepositoryConnectorPr
         List<NoRepositoryConnectorException> errors = new ArrayList<>();
         for (PrioritizedComponent<RepositoryConnectorFactory> factory : factories.getEnabled()) {
             try {
-                RepositoryConnector connector = factory.getComponent().newInstance(session, repository);
+                RepositoryConnector connector = factory.getComponent().newInstance(session, repository, purpose);
 
                 if (LOGGER.isDebugEnabled()) {
                     StringBuilder buffer = new StringBuilder(256);

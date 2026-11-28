@@ -141,6 +141,7 @@ public class DefaultDeployerTest {
         deployer.deploy(session, request);
 
         connector.assertSeenExpected();
+        assertEquals(RemoteRepository.Intent.DEPLOYMENT, connectorProvider.getIntent());
     }
 
     @Test

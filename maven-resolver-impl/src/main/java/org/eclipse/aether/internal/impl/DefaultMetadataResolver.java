@@ -524,8 +524,8 @@ public class DefaultMetadataResolver implements MetadataResolver {
                 download.setListener(SafeTransferListener.wrap(session));
                 download.setTrace(trace);
 
-                try (RepositoryConnector connector =
-                        repositoryConnectorProvider.newRepositoryConnector(session, requestRepository)) {
+                try (RepositoryConnector connector = repositoryConnectorProvider.newRepositoryConnector(
+                        session, requestRepository, RemoteRepository.Intent.RESOLUTION)) {
                     connector.get(null, Collections.singletonList(download));
                 }
 

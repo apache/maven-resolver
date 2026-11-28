@@ -165,7 +165,8 @@ public class DefaultDeployer implements Deployer {
 
         RepositoryConnector connector;
         try {
-            connector = repositoryConnectorProvider.newRepositoryConnector(session, repository);
+            connector = repositoryConnectorProvider.newRepositoryConnector(
+                    session, repository, RemoteRepository.Intent.DEPLOYMENT);
         } catch (NoRepositoryConnectorException e) {
             throw new DeploymentException("Failed to deploy artifacts/metadata: " + e.getMessage(), e);
         }

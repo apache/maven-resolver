@@ -33,14 +33,27 @@ class StubRepositoryConnectorProvider implements RepositoryConnectorProvider {
     public StubRepositoryConnectorProvider() {}
 
     private RepositoryConnector connector;
+    private RemoteRepository.Intent intent;
 
     public void setConnector(RepositoryConnector connector) {
         this.connector = connector;
     }
 
+    public RemoteRepository.Intent getIntent() {
+        return intent;
+    }
+
     @Override
     public RepositoryConnector newRepositoryConnector(RepositorySystemSession session, RemoteRepository repository)
             throws NoRepositoryConnectorException {
+        return connector;
+    }
+
+    @Override
+    public RepositoryConnector newRepositoryConnector(
+            RepositorySystemSession session, RemoteRepository repository, RemoteRepository.Intent purpose)
+            throws NoRepositoryConnectorException {
+        this.intent = purpose;
         return connector;
     }
 }

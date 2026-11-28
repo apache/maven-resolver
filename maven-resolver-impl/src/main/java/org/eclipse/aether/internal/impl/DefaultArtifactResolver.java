@@ -563,8 +563,8 @@ public class DefaultArtifactResolver implements ArtifactResolver {
         }
 
         try {
-            try (RepositoryConnector connector =
-                    repositoryConnectorProvider.newRepositoryConnector(session, group.repository)) {
+            try (RepositoryConnector connector = repositoryConnectorProvider.newRepositoryConnector(
+                    session, group.repository, RemoteRepository.Intent.RESOLUTION)) {
                 connector.get(downloads, null);
             }
         } catch (NoRepositoryConnectorException e) {
