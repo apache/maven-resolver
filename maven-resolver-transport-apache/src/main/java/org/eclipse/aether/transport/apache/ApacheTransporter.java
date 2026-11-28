@@ -173,12 +173,33 @@ final class ApacheTransporter extends AbstractTransporter implements HttpTranspo
 
     private final AuthCache authCache;
 
-    @SuppressWarnings({"checkstyle:methodlength", "deprecation"})
-    ApacheTransporter(
+    static ApacheTransporter create(
             RemoteRepository repository,
             RepositorySystemSession session,
             ChecksumExtractor checksumExtractor,
             PathProcessor pathProcessor)
+            throws NoTransporterException {
+        AuthenticationContext repoAuthContext = AuthenticationContext.forRepository(session, repository);
+        AuthenticationContext proxyAuthContext = AuthenticationContext.forProxy(session, repository);
+        try {
+            return new ApacheTransporter(
+                    repository, session, checksumExtractor, pathProcessor, repoAuthContext, proxyAuthContext);
+        } catch (NoTransporterException | RuntimeException e) {
+            // a transporter that failed to construct is never closed: clear the (possibly decrypted) secrets now
+            AuthenticationContext.close(repoAuthContext);
+            AuthenticationContext.close(proxyAuthContext);
+            throw e;
+        }
+    }
+
+    @SuppressWarnings({"checkstyle:methodlength", "checkstyle:parameternumber", "deprecation"})
+    private ApacheTransporter(
+            RemoteRepository repository,
+            RepositorySystemSession session,
+            ChecksumExtractor checksumExtractor,
+            PathProcessor pathProcessor,
+            AuthenticationContext repoAuthContext,
+            AuthenticationContext proxyAuthContext)
             throws NoTransporterException {
         this.checksumExtractor = checksumExtractor;
         this.pathProcessor = pathProcessor;
@@ -193,8 +214,8 @@ final class ApacheTransporter extends AbstractTransporter implements HttpTranspo
         }
         this.proxy = toHost(repository.getProxy());
 
-        this.repoAuthContext = AuthenticationContext.forRepository(session, repository);
-        this.proxyAuthContext = AuthenticationContext.forProxy(session, repository);
+        this.repoAuthContext = repoAuthContext;
+        this.proxyAuthContext = proxyAuthContext;
 
         String httpsSecurityMode = HttpTransporterUtils.getHttpsSecurityMode(session, repository);
         final int connectionMaxTtlSeconds = HttpTransporterUtils.getHttpConnectionMaxTtlSeconds(session, repository);
