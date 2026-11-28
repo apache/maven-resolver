@@ -20,7 +20,6 @@ package org.eclipse.aether.util;
 
 import java.io.IOException;
 import java.io.StringReader;
-import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -325,6 +324,8 @@ public final class ConfigUtils {
      * @param keys the property keys to read, must not be {@code null}. The specified keys are read one after one until
      *            a map or a string to be parsed as a map is found.
      * @return the property value or {@code null} if none
+     * @throws IllegalArgumentException if a string value cannot be parsed as a map, for example because of a malformed
+     *             Unicode escape
      */
     public static Map<?, ?> getMap(Map<?, ?> properties, Map<?, ?> defaultValue, String... keys) {
         for (String key : keys) {
@@ -336,8 +337,8 @@ public final class ConfigUtils {
                 Properties parsed = new Properties();
                 try {
                     parsed.load(new StringReader((String) value));
-                } catch (IOException e) {
-                    throw new UncheckedIOException("Failed to parse map configuration value for " + key, e);
+                } catch (IOException | IllegalArgumentException e) {
+                    throw new IllegalArgumentException("Failed to parse map configuration value for " + key, e);
                 }
                 return new HashMap<>(parsed);
             }

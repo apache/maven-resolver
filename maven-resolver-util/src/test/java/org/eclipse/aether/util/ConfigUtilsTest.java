@@ -83,6 +83,15 @@ public class ConfigUtilsTest {
     }
 
     @Test
+    void testGetMap_StringConversionMalformedUnicodeEscape() {
+        config.put("some-map", "X-Test=\\uZZZZ");
+
+        IllegalArgumentException e =
+                assertThrows(IllegalArgumentException.class, () -> ConfigUtils.getMap(config, null, "some-map"));
+        assertTrue(e.getMessage().contains("some-map"));
+    }
+
+    @Test
     void testGetList_Default() {
         List<?> val = new ArrayList<Object>();
         assertSame(val, ConfigUtils.getList(config, val, "no-value"));
