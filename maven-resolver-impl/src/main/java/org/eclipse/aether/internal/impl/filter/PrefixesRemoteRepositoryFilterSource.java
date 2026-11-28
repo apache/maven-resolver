@@ -294,16 +294,16 @@ public final class PrefixesRemoteRepositoryFilterSource extends RemoteRepository
     private static final Object PREFIXES_KEY = Keys.of(PrefixesRemoteRepositoryFilterSource.class, "prefixes");
 
     @SuppressWarnings("unchecked")
-    private ConcurrentMap<RemoteRepository, CachedPrefixes> prefixes(RepositorySystemSession session) {
-        return (ConcurrentMap<RemoteRepository, CachedPrefixes>)
+    private ConcurrentMap<String, CachedPrefixes> prefixes(RepositorySystemSession session) {
+        return (ConcurrentMap<String, CachedPrefixes>)
                 session.getData().computeIfAbsent(PREFIXES_KEY, ConcurrentHashMap::new);
     }
 
     private static final Object LAYOUTS_KEY = Keys.of(PrefixesRemoteRepositoryFilterSource.class, "layouts");
 
     @SuppressWarnings("unchecked")
-    private ConcurrentMap<RemoteRepository, RepositoryLayout> layouts(RepositorySystemSession session) {
-        return (ConcurrentMap<RemoteRepository, RepositoryLayout>)
+    private ConcurrentMap<String, RepositoryLayout> layouts(RepositorySystemSession session) {
+        return (ConcurrentMap<String, RepositoryLayout>)
                 session.getData().computeIfAbsent(LAYOUTS_KEY, ConcurrentHashMap::new);
     }
 
@@ -343,7 +343,9 @@ public final class PrefixesRemoteRepositoryFilterSource extends RemoteRepository
      * @return the layout instance or {@link #NOT_SUPPORTED} if layout not supported.
      */
     private RepositoryLayout cacheLayout(RepositorySystemSession session, RemoteRepository remoteRepository) {
-        return layouts(session).computeIfAbsent(normalizeRemoteRepository(session, remoteRepository), r -> {
+        // layout depends on content type as well, that is not part of repository keys
+        String layoutKey = repositoryCacheKey(session, remoteRepository) + " " + remoteRepository.getContentType();
+        return layouts(session).computeIfAbsent(layoutKey, r -> {
             try {
                 return repositoryLayoutProvider.newRepositoryLayout(session, remoteRepository);
             } catch (NoRepositoryLayoutException e) {
@@ -356,7 +358,7 @@ public final class PrefixesRemoteRepositoryFilterSource extends RemoteRepository
             RepositorySystemSession session, Path basedir, RemoteRepository remoteRepository) {
         return prefixes(session)
                 .computeIfAbsent(
-                        normalizeRemoteRepository(session, remoteRepository),
+                        repositoryCacheKey(session, remoteRepository),
                         r -> loadPrefixes(session, basedir, remoteRepository));
     }
 

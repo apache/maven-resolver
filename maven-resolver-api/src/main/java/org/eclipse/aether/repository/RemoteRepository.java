@@ -31,7 +31,7 @@ import static java.util.Objects.requireNonNull;
 /**
  * A repository on a remote server.
  * <p>
- * If use of instances of this class are meant to be used as keys, see {@link #toBareRemoteRepository()} method.
+ * If instances of this class are meant to be used as keys, use {@link RepositoryKeyFunction} to produce keys.
  */
 public final class RemoteRepository implements ArtifactRepository {
     /**
@@ -41,11 +41,9 @@ public final class RemoteRepository implements ArtifactRepository {
      * code may create with all required properties, but {@link org.eclipse.aether.RepositorySystem} will process
      * them anyway, marking their "intent".
      * <p>
-     * <em>Important consequence:</em> the change of {@link Intent} on repository may affect the use cases when
-     * they are used as keys (they are suitable for that). To use {@link RemoteRepository} instances as key,
-     * you should use instances returned by method {@link #toBareRemoteRepository()}, that returns "normalized"
-     * repository instances usable as keys. Also, in "key usage case" two instances of remote repository are
-     * considered equal if following stands: {@code Objects.equals(r1.toBareRemoteRepository(), r2.toBareRemoteRepository())}.
+     * <em>Important consequence:</em> the change of {@link Intent} on repository changes its equality, hence
+     * {@link RemoteRepository} instances are not suitable to be used as keys directly. Use {@link RepositoryKeyFunction}
+     * to produce keys instead.
      *
      * @see org.eclipse.aether.RepositorySystem#newResolutionRepositories(org.eclipse.aether.RepositorySystemSession, List)
      * @see org.eclipse.aether.RepositorySystem#newDeploymentRepository(org.eclipse.aether.RepositorySystemSession, RemoteRepository)
@@ -317,8 +315,7 @@ public final class RemoteRepository implements ArtifactRepository {
     }
 
     /**
-     * Makes "bare" repository out of this instance, usable as keys within one single session, by applying following
-     * changes to repository (returns new instance):
+     * Makes "bare" repository out of this instance, by applying following changes to repository (returns new instance):
      * <ul>
      *     <li>sets intent to {@link Intent#BARE}</li>
      *     <li>nullifies proxy</li>
@@ -328,6 +325,12 @@ public final class RemoteRepository implements ArtifactRepository {
      * </ul>
      * These properties are managed by repository system, based on configuration. See {@link org.eclipse.aether.RepositorySystem}
      * and (internal component) {@code org.eclipse.aether.impl.RemoteRepositoryManager}.
+     * <em>If instances of this class are meant to be used as keys, use {@link RepositoryKeyFunction} to produce keys,
+     * not this method.</em>
+     * <p>
+     * This method should not be used with mirror repositories (those having non-empty
+     * {@link #getMirroredRepositories()}): the result is not the original repository, but the mirror itself, without
+     * mirrored repositories and with policies still carrying the policies merged in from mirrored repositories.
      *
      * @return The "bare" repository, never {@code null}.
      * @since 2.0.14

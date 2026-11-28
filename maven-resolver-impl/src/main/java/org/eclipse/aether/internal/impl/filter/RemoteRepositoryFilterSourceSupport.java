@@ -91,14 +91,14 @@ public abstract class RemoteRepositoryFilterSourceSupport implements RemoteRepos
     }
 
     /**
-     * We use remote repositories as keys, so normalize them.
+     * Returns the key for caching per remote repository state. It is made of the keys returned by
+     * {@link #repositoryKeys(RepositorySystemSession, RemoteRepository)}, as those select the user provided files:
+     * remote repositories selecting same files share the cached state.
      *
-     * @since 2.0.14
-     * @see RemoteRepository#toBareRemoteRepository()
+     * @since 2.0.27
      */
-    protected RemoteRepository normalizeRemoteRepository(
-            RepositorySystemSession session, RemoteRepository remoteRepository) {
-        return remoteRepository.toBareRemoteRepository();
+    protected String repositoryCacheKey(RepositorySystemSession session, RemoteRepository remoteRepository) {
+        return String.join(" ", repositoryKeys(session, remoteRepository));
     }
 
     /**

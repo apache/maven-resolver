@@ -22,7 +22,9 @@ import org.eclipse.aether.DefaultRepositorySystemSession;
 import org.eclipse.aether.artifact.Artifact;
 import org.eclipse.aether.artifact.DefaultArtifact;
 import org.eclipse.aether.internal.test.util.TestUtils;
+import org.eclipse.aether.repository.Proxy;
 import org.eclipse.aether.repository.RemoteRepository;
+import org.eclipse.aether.repository.RepositoryPolicy;
 import org.eclipse.aether.spi.connector.filter.RemoteRepositoryFilter;
 import org.eclipse.aether.spi.connector.filter.RemoteRepositoryFilterSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -117,6 +119,28 @@ public abstract class RemoteRepositoryFilterSourceTestSupport {
 
         RemoteRepositoryFilter.Result result = filter.acceptArtifact(remoteRepository, notAcceptedArtifact);
 
+        assertFalse(result.isAccepted());
+        assertTrue(result.reasoning().contains("NOT allowed from test"));
+    }
+
+    @Test
+    void sameStateForSystemManagedChanges() {
+        enableSource(session, true);
+        allowArtifact(session, remoteRepository, acceptedArtifact);
+
+        // repository system may alter these (i.e. merges policies of mirrored repositories into mirror)
+        RemoteRepository modified = new RemoteRepository.Builder(remoteRepository)
+                .setSnapshotPolicy(new RepositoryPolicy(
+                        false, RepositoryPolicy.UPDATE_POLICY_DAILY, RepositoryPolicy.CHECKSUM_POLICY_IGNORE))
+                .setProxy(new Proxy("http", "proxy.example.com", 8080))
+                .setIntent(RemoteRepository.Intent.RESOLUTION)
+                .build();
+
+        RemoteRepositoryFilter filter = subject.getRemoteRepositoryFilter(session);
+        assertNotNull(filter);
+
+        assertTrue(filter.acceptArtifact(modified, acceptedArtifact).isAccepted());
+        RemoteRepositoryFilter.Result result = filter.acceptArtifact(modified, notAcceptedArtifact);
         assertFalse(result.isAccepted());
         assertTrue(result.reasoning().contains("NOT allowed from test"));
     }

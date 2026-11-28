@@ -182,24 +182,22 @@ public final class GroupIdRemoteRepositoryFilterSource extends RemoteRepositoryF
     private static final Object RULES = Keys.of(GroupIdRemoteRepositoryFilterSource.class, "rules");
 
     @SuppressWarnings("unchecked")
-    private ConcurrentMap<RemoteRepository, GroupTree> rules(RepositorySystemSession session) {
-        return (ConcurrentMap<RemoteRepository, GroupTree>)
-                session.getData().computeIfAbsent(RULES, ConcurrentHashMap::new);
+    private ConcurrentMap<String, GroupTree> rules(RepositorySystemSession session) {
+        return (ConcurrentMap<String, GroupTree>) session.getData().computeIfAbsent(RULES, ConcurrentHashMap::new);
     }
 
     private static final Object RULE_FILES = Keys.of(GroupIdRemoteRepositoryFilterSource.class, "ruleFiles");
 
     @SuppressWarnings("unchecked")
-    private ConcurrentMap<RemoteRepository, Path> ruleFiles(RepositorySystemSession session) {
-        return (ConcurrentMap<RemoteRepository, Path>)
-                session.getData().computeIfAbsent(RULE_FILES, ConcurrentHashMap::new);
+    private ConcurrentMap<String, Path> ruleFiles(RepositorySystemSession session) {
+        return (ConcurrentMap<String, Path>) session.getData().computeIfAbsent(RULE_FILES, ConcurrentHashMap::new);
     }
 
     private static final Object RECORDED_RULES = Keys.of(GroupIdRemoteRepositoryFilterSource.class, "recordedRules");
 
     @SuppressWarnings("unchecked")
-    private ConcurrentMap<RemoteRepository, Set<String>> recordedRules(RepositorySystemSession session) {
-        return (ConcurrentMap<RemoteRepository, Set<String>>)
+    private ConcurrentMap<String, Set<String>> recordedRules(RepositorySystemSession session) {
+        return (ConcurrentMap<String, Set<String>>)
                 session.getData().computeIfAbsent(RECORDED_RULES, ConcurrentHashMap::new);
     }
 
@@ -252,12 +250,12 @@ public final class GroupIdRemoteRepositoryFilterSource extends RemoteRepositoryF
                     if (isRepositoryFilteringEnabled(session, remoteRepository)) {
                         ruleFile(session, remoteRepository, false); // populate it; needed for save
                         String line = "=" + artifactResult.getArtifact().getGroupId();
-                        RemoteRepository normalized = normalizeRemoteRepository(session, remoteRepository);
+                        String cacheKey = repositoryCacheKey(session, remoteRepository);
                         recordedRules(session)
-                                .computeIfAbsent(normalized, k -> new TreeSet<>())
+                                .computeIfAbsent(cacheKey, k -> new TreeSet<>())
                                 .add(line);
                         rules(session)
-                                .compute(normalized, (k, v) -> {
+                                .compute(cacheKey, (k, v) -> {
                                     if (v == null || v == DISABLED || v == ENABLED_NO_INPUT) {
                                         v = GroupTree.create("record");
                                     }
@@ -294,7 +292,7 @@ public final class GroupIdRemoteRepositoryFilterSource extends RemoteRepositoryF
             // none exists
             return null;
         }
-        return ruleFiles(session).computeIfAbsent(normalizeRemoteRepository(session, remoteRepository), r -> {
+        return ruleFiles(session).computeIfAbsent(repositoryCacheKey(session, remoteRepository), r -> {
             // return most specific
             String key = repositoryKeys(session, remoteRepository).get(0);
             return getBasedir(session, LOCAL_REPO_PREFIX_DIR, CONFIG_PROP_BASEDIR, false)
@@ -305,7 +303,8 @@ public final class GroupIdRemoteRepositoryFilterSource extends RemoteRepositoryF
     private GroupTree cacheRules(RepositorySystemSession session, RemoteRepository remoteRepository) {
         return rules(session)
                 .computeIfAbsent(
-                        normalizeRemoteRepository(session, remoteRepository), r -> loadRepositoryRules(session, r));
+                        repositoryCacheKey(session, remoteRepository),
+                        r -> loadRepositoryRules(session, remoteRepository));
     }
 
     private static final GroupTree DISABLED = GroupTree.create("disabled");
@@ -386,7 +385,7 @@ public final class GroupIdRemoteRepositoryFilterSource extends RemoteRepositoryF
      */
     private void saveRecordedLines(RepositorySystemSession session) {
         ArrayList<Exception> exceptions = new ArrayList<>();
-        for (Map.Entry<RemoteRepository, Path> entry : ruleFiles(session).entrySet()) {
+        for (Map.Entry<String, Path> entry : ruleFiles(session).entrySet()) {
             Set<String> recorded = recordedRules(session).get(entry.getKey());
             if (recorded != null && !recorded.isEmpty()) {
                 try {
