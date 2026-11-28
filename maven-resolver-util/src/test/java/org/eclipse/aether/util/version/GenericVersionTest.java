@@ -46,8 +46,10 @@ public class GenericVersionTest extends AbstractVersionTest {
             expected = X_LT_Y;
         } else if ("GT".equals(operator)) {
             expected = X_GT_Y;
-        } else {
+        } else if ("EQ".equals(operator)) {
             expected = X_EQ_Y;
+        } else {
+            throw new IllegalArgumentException("Unknown operator '" + operator + "' in test case " + testCase);
         }
         assertOrder(expected, left, right);
     }
