@@ -1115,8 +1115,11 @@ public abstract class HttpTransporterTest {
                 "secret", httpServer.getLogEntries().get(1).getRequestHeaders().get("X-Secret"));
     }
 
-    @Test
-    protected void testGet_Redirect_OriginScopedAuthenticationNotReplayed() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    protected void testGet_Redirect_OriginScopedAuthenticationNotReplayed(boolean scoped) throws Exception {
+        // credentials are authentication, not configured headers: they must stay on the origin regardless
+        session.setConfigProperty(ConfigurationProperties.HTTP_ORIGIN_SCOPED_HEADERS, scoped);
         httpServer.setAuthentication("testuser", "testpass");
         auth = new AuthenticationBuilder()
                 .addUsername("testuser")

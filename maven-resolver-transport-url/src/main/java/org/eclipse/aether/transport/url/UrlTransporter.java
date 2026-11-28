@@ -356,7 +356,8 @@ public class UrlTransporter extends AbstractTransporter implements HttpTransport
         } else if (responseCode == HttpURLConnection.HTTP_UNAUTHORIZED
                 && currAuth == null
                 && this.auth != null
-                && (!originScopedHeaders || TransporterUtils.isSameOrigin(baseUri, target.get(0)))) {
+                // credentials are authentication, not configured headers: never offered outside the origin
+                && TransporterUtils.isSameOrigin(baseUri, target.get(0))) {
             con.disconnect();
             return perform(method, target, this.auth, currProxyAuth, task);
         } else if (responseCode == HttpURLConnection.HTTP_PROXY_AUTH
