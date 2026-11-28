@@ -574,12 +574,18 @@ final class JettyTransporter extends AbstractTransporter implements HttpTranspor
                 sslContext = repoAuthContext.get(AuthenticationContext.SSL_CONTEXT, SSLContext.class);
 
                 String username = repoAuthContext.get(AuthenticationContext.USERNAME);
-                String password = repoAuthContext.get(AuthenticationContext.PASSWORD);
-
-                URI uri = URI.create(repository.getUrl());
-                basicAuthentication = new BasicAuthentication(uri, Authentication.ANY_REALM, username, password);
-                if (preemptiveAuth || preemptivePutAuth) {
-                    serverAuth = new BasicAuthentication.BasicResult(uri, HttpHeader.AUTHORIZATION, username, password);
+                // authentication may carry no credentials at all (e.g. only SSL context)
+                if (username != null) {
+                    String password = repoAuthContext.get(AuthenticationContext.PASSWORD);
+                    if (password == null) {
+                        password = "";
+                    }
+                    URI uri = URI.create(repository.getUrl());
+                    basicAuthentication = new BasicAuthentication(uri, Authentication.ANY_REALM, username, password);
+                    if (preemptiveAuth || preemptivePutAuth) {
+                        serverAuth =
+                                new BasicAuthentication.BasicResult(uri, HttpHeader.AUTHORIZATION, username, password);
+                    }
                 }
             }
         }
@@ -670,10 +676,13 @@ final class JettyTransporter extends AbstractTransporter implements HttpTranspor
 
             httpClient.getProxyConfiguration().addProxy(proxy);
             try (AuthenticationContext proxyAuthContext = AuthenticationContext.forProxy(session, repository)) {
-                if (proxyAuthContext != null) {
-                    String username = proxyAuthContext.get(AuthenticationContext.USERNAME);
+                String username =
+                        proxyAuthContext != null ? proxyAuthContext.get(AuthenticationContext.USERNAME) : null;
+                if (username != null) {
                     String password = proxyAuthContext.get(AuthenticationContext.PASSWORD);
-
+                    if (password == null) {
+                        password = "";
+                    }
                     BasicAuthentication proxyAuthentication =
                             new BasicAuthentication(proxy.getURI(), Authentication.ANY_REALM, username, password);
 

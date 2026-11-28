@@ -787,6 +787,53 @@ public abstract class HttpTransporterTest {
     }
 
     @Test
+    protected void testGet_AuthenticationWithoutUsername() throws Exception {
+        // authentication present (e.g. only TLS material) but no username: no Basic credentials must be made up
+        session.setConfigProperty(ConfigurationProperties.HTTP_PREEMPTIVE_AUTH, true);
+        auth = new AuthenticationBuilder().addString("custom", "value").build();
+        newTransporter(httpServer.getHttpUrl());
+        GetTask task = new GetTask(URI.create("repo/file.txt"));
+        transporter.get(task);
+        assertEquals("test", task.getDataString());
+        assertNull(httpServer.getLogEntries().get(0).getRequestHeaders().get("Authorization"));
+    }
+
+    @Test
+    protected void testGet_AuthenticatedWithoutPassword() throws Exception {
+        httpServer.setAuthentication("testuser", "");
+        auth = new AuthenticationBuilder().addUsername("testuser").build();
+        newTransporter(httpServer.getHttpUrl());
+        GetTask task = new GetTask(URI.create("repo/file.txt"));
+        transporter.get(task);
+        assertEquals("test", task.getDataString());
+    }
+
+    @Test
+    protected void testGet_ProxyAuthenticatedWithoutPassword() throws Exception {
+        httpServer.setProxyAuthentication("testuser", "");
+        Authentication auth =
+                new AuthenticationBuilder().addUsername("testuser").build();
+        proxy = new Proxy(Proxy.TYPE_HTTP, httpServer.getHost(), httpServer.getHttpPort(), auth);
+        newTransporter("http://bad.localhost:1/");
+        GetTask task = new GetTask(URI.create("repo/file.txt"));
+        transporter.get(task);
+        assertEquals("test", task.getDataString());
+    }
+
+    @Test
+    protected void testGet_ProxyAuthenticationWithoutUsername() throws Exception {
+        session.setConfigProperty(ConfigurationProperties.HTTP_PREEMPTIVE_AUTH, true);
+        Authentication auth =
+                new AuthenticationBuilder().addString("custom", "value").build();
+        proxy = new Proxy(Proxy.TYPE_HTTP, httpServer.getHost(), httpServer.getHttpPort(), auth);
+        newTransporter("http://bad.localhost:1/");
+        GetTask task = new GetTask(URI.create("repo/file.txt"));
+        transporter.get(task);
+        assertEquals("test", task.getDataString());
+        assertNull(httpServer.getLogEntries().get(0).getRequestHeaders().get("Proxy-Authorization"));
+    }
+
+    @Test
     protected void testGet_ProxyUnauthenticated() throws Exception {
         httpServer.setProxyAuthentication("testuser", "testpass");
         proxy = new Proxy(Proxy.TYPE_HTTP, httpServer.getHost(), httpServer.getHttpPort());

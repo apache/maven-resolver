@@ -745,9 +745,13 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
                 sslContext = repoAuthContext.get(AuthenticationContext.SSL_CONTEXT, SSLContext.class);
 
                 String username = repoAuthContext.get(AuthenticationContext.USERNAME);
-                String password = repoAuthContext.get(AuthenticationContext.PASSWORD);
-                serverAuthentication = new PasswordAuthentication(username, password.toCharArray());
-                authentications.put(Authenticator.RequestorType.SERVER, serverAuthentication);
+                // authentication may carry no credentials at all (e.g. only SSL context)
+                if (username != null) {
+                    char[] password = repoAuthContext.get(AuthenticationContext.PASSWORD, char[].class);
+                    serverAuthentication =
+                            new PasswordAuthentication(username, password != null ? password : new char[0]);
+                    authentications.put(Authenticator.RequestorType.SERVER, serverAuthentication);
+                }
             }
         }
 
@@ -844,10 +848,12 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
             try (AuthenticationContext proxyAuthContext = AuthenticationContext.forProxy(session, repository)) {
                 if (proxyAuthContext != null) {
                     String username = proxyAuthContext.get(AuthenticationContext.USERNAME);
-                    String password = proxyAuthContext.get(AuthenticationContext.PASSWORD);
-
-                    proxyAuthentication = new PasswordAuthentication(username, password.toCharArray());
-                    authentications.put(Authenticator.RequestorType.PROXY, proxyAuthentication);
+                    if (username != null) {
+                        char[] password = proxyAuthContext.get(AuthenticationContext.PASSWORD, char[].class);
+                        proxyAuthentication =
+                                new PasswordAuthentication(username, password != null ? password : new char[0]);
+                        authentications.put(Authenticator.RequestorType.PROXY, proxyAuthentication);
+                    }
                 }
             }
         }
