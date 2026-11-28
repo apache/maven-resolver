@@ -28,6 +28,6 @@ The `maven-resolver-provider` module in Maven 3, and the `org.apache.maven.impl`
 
 ## How To Embed Resolver
 
-As noted earlier, Resolver alone does not know how to handle Maven repositories and models. To make Resolver minimally functional, you need the `maven-resolver-provider` module (Maven 3) or the `maven-impl` module (Maven 4). That module contains the required component implementations and the required models for Maven repositories. It gives Resolver basic functionality.
+As noted earlier, Resolver alone does not know how to handle Maven repositories and models. To make Resolver minimally functional, you need the `maven-resolver-provider` module (Maven 3) or the `maven-impl` module (Maven 4). These modules contain the required component implementations and the required models for Maven repositories. They give Resolver basic functionality.
 
 The next level adds Maven environment awareness. This awareness honors files such as `settings.xml`. You can achieve it with libraries such as [MIMA](https://github.com/maveniverse/mima).
