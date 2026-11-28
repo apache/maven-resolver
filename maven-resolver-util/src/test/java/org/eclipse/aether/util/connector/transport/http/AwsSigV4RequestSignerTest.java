@@ -183,6 +183,7 @@ class AwsSigV4RequestSignerTest {
                 // refusing after close is the correct outcome
             }
             closer.join(2000);
+            assertFalse(closer.isAlive(), "closer thread did not finish within 2 s");
         }
     }
 }
