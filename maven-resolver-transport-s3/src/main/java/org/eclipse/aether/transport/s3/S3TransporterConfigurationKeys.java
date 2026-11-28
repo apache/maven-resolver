@@ -69,8 +69,9 @@ public final class S3TransporterConfigurationKeys {
 
     /**
      * The AWS region the requests are signed for. S3-compatible stores accept any value, but Signature Version 4
-     * needs one. When unset, the SDK's default region provider chain is consulted (environment, system properties,
-     * profile), and {@link #DEFAULT_REGION} is used if that chain yields nothing.
+     * needs one. When unset, the region is resolved from environment variables, system properties and the AWS
+     * profile (not from EC2/ECS/EKS instance metadata, which would stall outside AWS), and {@link #DEFAULT_REGION}
+     * is used if none yields a value.
      *
      * @configurationSource {@link RepositorySystemSession#getConfigProperties()}
      * @configurationType {@link String}
