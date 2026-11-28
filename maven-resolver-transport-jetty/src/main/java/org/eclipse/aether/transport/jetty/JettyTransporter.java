@@ -676,20 +676,21 @@ final class JettyTransporter extends AbstractTransporter implements HttpTranspor
 
             httpClient.getProxyConfiguration().addProxy(proxy);
             try (AuthenticationContext proxyAuthContext = AuthenticationContext.forProxy(session, repository)) {
-                String username =
-                        proxyAuthContext != null ? proxyAuthContext.get(AuthenticationContext.USERNAME) : null;
-                if (username != null) {
-                    String password = proxyAuthContext.get(AuthenticationContext.PASSWORD);
-                    if (password == null) {
-                        password = "";
-                    }
-                    BasicAuthentication proxyAuthentication =
-                            new BasicAuthentication(proxy.getURI(), Authentication.ANY_REALM, username, password);
+                if (proxyAuthContext != null) {
+                    String username = proxyAuthContext.get(AuthenticationContext.USERNAME);
+                    if (username != null) {
+                        String password = proxyAuthContext.get(AuthenticationContext.PASSWORD);
+                        if (password == null) {
+                            password = "";
+                        }
+                        BasicAuthentication proxyAuthentication =
+                                new BasicAuthentication(proxy.getURI(), Authentication.ANY_REALM, username, password);
 
-                    httpClient.getAuthenticationStore().addAuthentication(proxyAuthentication);
-                    if (preemptiveAuth || preemptivePutAuth) {
-                        proxyAuth = new BasicAuthentication.BasicResult(
-                                proxy.getURI(), HttpHeader.PROXY_AUTHORIZATION, username, password);
+                        httpClient.getAuthenticationStore().addAuthentication(proxyAuthentication);
+                        if (preemptiveAuth || preemptivePutAuth) {
+                            proxyAuth = new BasicAuthentication.BasicResult(
+                                    proxy.getURI(), HttpHeader.PROXY_AUTHORIZATION, username, password);
+                        }
                     }
                 }
             }
