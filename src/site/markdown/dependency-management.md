@@ -40,8 +40,12 @@ builder when it creates the effective model. The resolver-side manager carries t
 
 * It derives a child manager for each node with `deriveChildManager()`.
 * It records where each rule was found and applies rules only to nodes at the required depths.
-* It marks each changed node with the corresponding managed bit, so later graph transformers do not overwrite the
-  decision.
+
+The manager only computes the update. The collector applies it to the dependency and records each changed attribute
+in the node's managed bits
+([`DependencyNode.getManagedBits()`](apidocs/org/eclipse/aether/graph/DependencyNode.html#getManagedBits())). Graph
+transformers read these bits to keep a managed scope or optionality as it is. A managed version has no such
+protection: it still takes part in mediation, as described below.
 
 Rules are keyed by group id, artifact id, classifier and extension. When several rules match, the one nearest the root
 wins, and a rule declared at the root overrides all others.
@@ -49,22 +53,36 @@ wins, and a rule declared at the root overrides all others.
 ## Effect on transitive dependencies
 
 The depth at which a rule is collected and the depth at which it is applied determine whether it reaches transitives.
-The implementations in `org.eclipse.aether.util.graph.manager` differ in exactly this respect. Depths are counted
-from the manager's factory: 0 is the factory, 1 is the root and 2 and above are its descendants. "Collects rules
-before" is exclusive, so a rule is collected from a node only if the node's depth is below that number:
+The implementations in `org.eclipse.aether.util.graph.manager` differ in exactly this respect. Two different depths
+are involved, and they are easy to mix up:
 
-| Implementation | Collects rules before depth | Applies rules from | Intended use |
+* **Node depth** is the position of a node in the dependency graph. The root is at node depth 0, its direct
+  dependencies are at node depth 1, their dependencies are at node depth 2, and so on.
+* **Manager depth** counts how many times a manager was derived. The factory set on the session is at manager depth 0.
+  Collection derives it for the root, which gives the manager at manager depth 1, and each node derives a manager one
+  level deeper for its own dependencies.
+
+A manager at manager depth *d* is derived from a node at node depth *d - 1*. It collects the rules that node declares
+(if the implementation collects rules at that depth) and manages that node's dependencies, which are at node depth *d*.
+In other words, a manager's depth is the node depth of the dependencies it manages. The Javadoc of the implementations
+uses manager depths; the table below states them as node depths:
+
+| Implementation | Collects rules from | Applies rules to | Intended use |
 | --- | --- | --- | --- |
-| [`ClassicDependencyManager`](apidocs/org/eclipse/aether/util/graph/manager/ClassicDependencyManager.html) | root only (depth 1 is skipped for Maven 2.x compatibility) | depth 2 | Maven 2.x compatible behaviour. Ignores exclusions introduced by direct dependencies. |
-| [`DefaultDependencyManager`](apidocs/org/eclipse/aether/util/graph/manager/DefaultDependencyManager.html) | any depth | depth 0 | Aggressive; can override the model builder. Not recommended for Maven. |
-| [`TransitiveDependencyManager`](apidocs/org/eclipse/aether/util/graph/manager/TransitiveDependencyManager.html) | any depth | depth 2 | Recommended for modern Maven: full transitive management without fighting the model builder. |
+| [`ClassicDependencyManager`](apidocs/org/eclipse/aether/util/graph/manager/ClassicDependencyManager.html) | the root only; rules declared by direct dependencies and below are ignored, for Maven 2.x compatibility | node depth 2 and below | Maven 2.x compatible behaviour. Ignores exclusions introduced by direct dependencies. |
+| [`DefaultDependencyManager`](apidocs/org/eclipse/aether/util/graph/manager/DefaultDependencyManager.html) | every node | node depth 1 and below, including the root's direct dependencies | Aggressive; can override the model builder. Not recommended for Maven. |
+| [`TransitiveDependencyManager`](apidocs/org/eclipse/aether/util/graph/manager/TransitiveDependencyManager.html) | every node | node depth 2 and below | Recommended for modern Maven: full transitive management without fighting the model builder. |
 
 With `TransitiveDependencyManager`, version and exclusion rules are collected at any depth, but scope and optional
 rules only from the root, to avoid interfering with inheritance.
 
-A rule found at depth 1 is therefore normally applied to dependencies at depth 2 and below, not to its own node.
-Root rules are the exception: they are also applied to the root's direct dependencies. This is why a version declared
-in the root's dependency management can change a version that a transitive POM declares for its own child.
+A version, scope or optional rule declared by a node at node depth *n* is applied from node depth *n + 2*. It is not
+applied to that node's own dependencies at node depth *n + 1*, because the model builder already applied it when it
+built that node's effective model. With `ClassicDependencyManager` and `TransitiveDependencyManager`, root rules follow
+the same pattern: they reach node depth 2 and below, and the root's direct dependencies are left to the model builder.
+Only `DefaultDependencyManager` also applies root rules to the root's direct dependencies. With all three, a version
+declared in the root's dependency management can change a version that a transitive POM declares for its own
+dependency.
 
 ## Management and mediation are different
 
@@ -82,41 +100,48 @@ losing nodes visible in the returned graph.
 
 ## Worked example
 
-The root declares `com.acme:lib:2.0` in its dependency management. Neither `a` nor `b` declares that artifact
-directly, but both pull it in transitively:
+The root (`com.acme:app`) declares `com.acme:lib:2.0` in its dependency management. Neither `a` nor `b` declares
+that artifact directly, but both pull it in transitively:
 
 ```
-root
-├── com.acme:a:1.0
-│   └── com.acme:lib:1.0
-└── com.acme:b:1.0
-    └── com.acme:lib:1.2
+com.acme:app:jar:1.0
++- com.acme:a:jar:1.0 [compile]
+|  \- com.acme:lib:jar:1.0 [compile]
+\- com.acme:b:jar:1.0 [compile]
+   \- com.acme:lib:jar:1.2 [compile]
 ```
 
 With `TransitiveDependencyManager`, collection applies the root rule to both transitive `lib` nodes. The dirty graph
 now contains two nodes for the same conflict id, both carrying version `2.0`:
 
 ```
-root
-├── com.acme:a:1.0
-│   └── com.acme:lib:2.0    (managed from 1.0)
-└── com.acme:b:1.0
-    └── com.acme:lib:2.0    (managed from 1.2)
+com.acme:app:jar:1.0
++- com.acme:a:jar:1.0 [compile]
+|  \- com.acme:lib:jar:2.0 [compile] (version managed from 1.0)
+\- com.acme:b:jar:1.0 [compile]
+   \- com.acme:lib:jar:2.0 [compile] (version managed from 1.2)
 ```
 
-The `(managed from ...)` annotations appear only when `DependencyManagerUtils.CONFIG_PROP_VERBOSE` is enabled; see the
+This is the output of `DependencyGraphDumper`. It prints the `(version managed from ...)` decorations only when
+`DependencyManagerUtils.CONFIG_PROP_VERBOSE` (`aether.dependencyManager.verbose`) is enabled, because that property
+makes collection record the pre-management values on the nodes; see the
 [dependency graph troubleshooting guide](dependency-graph.html#troubleshooting-a-dependency-graph).
 
-Mediation then sees one version for `com.acme:lib` and keeps a single node, the first one encountered at equal
-depth, so the resolved graph is a tree:
+Mediation then sees one version for `com.acme:lib` and keeps the node it encounters first at equal depth. With
+`ConflictResolver.CONFIG_PROP_VERBOSE` (`aether.conflictResolver.verbose`) at its default value `NONE`, the conflict
+resolver removes the losing node, so the resolved graph is a tree:
 
 ```
-root
-├── com.acme:a:1.0
-│   └── com.acme:lib:2.0
-└── com.acme:b:1.0
+com.acme:app:jar:1.0
++- com.acme:a:jar:1.0 [compile]
+|  \- com.acme:lib:jar:2.0 [compile]
+\- com.acme:b:jar:1.0 [compile]
 ```
 
-If the two managed versions had differed, mediation would still have to select one; with verbose conflict resolution
-enabled, the losing node remains in the graph marked as a conflict loser instead of being pruned. Resolving artifacts
-then downloads `a:1.0`, `b:1.0` and `lib:2.0` — never the unmanaged `1.0` or `1.2` files.
+`ConflictResolver.CONFIG_PROP_VERBOSE` is a different property from `DependencyManagerUtils.CONFIG_PROP_VERBOSE`. The
+dependency manager property only records pre-management values and does not change which nodes the conflict resolver
+keeps. With `ConflictResolver.CONFIG_PROP_VERBOSE` set to `STANDARD` or `FULL`, the losing `lib` node under `b` stays
+in the graph, marked as a conflict loser, so the result is no longer a tree.
+
+If the two managed versions had differed, mediation would still have to select one. Resolving artifacts then
+downloads `a:1.0`, `b:1.0` and `lib:2.0` — never the unmanaged `1.0` or `1.2` files.
