@@ -1154,7 +1154,10 @@ public abstract class HttpTransporterTest {
 
         HttpServer.LogEntry origin = httpServer.getLogEntries().get(0);
         assertTrue(origin.getPath().startsWith("/redirect/file.txt"));
-        assertNotNull(origin.getRequestHeaders().get("Authorization"), "preemptive auth must be sent to the origin");
+        if (supportsPreemptiveAuth()) {
+            assertNotNull(
+                    origin.getRequestHeaders().get("Authorization"), "preemptive auth must be sent to the origin");
+        }
         HttpServer.LogEntry redirectTarget =
                 httpServer.getLogEntries().get(httpServer.getLogEntries().size() - 1);
         assertTrue(redirectTarget.getPath().startsWith("/repo/file.txt"));
