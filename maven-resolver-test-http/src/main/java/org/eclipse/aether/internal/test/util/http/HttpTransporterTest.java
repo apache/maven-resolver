@@ -1792,6 +1792,7 @@ public abstract class HttpTransporterTest {
     }
 
     @Test
+    @Timeout(10)
     protected void testNoRequestTimeout() throws Exception {
         // non-positive values indicate no timeout
         session.setConfigProperty(ConfigurationProperties.REQUEST_TIMEOUT, 0);
