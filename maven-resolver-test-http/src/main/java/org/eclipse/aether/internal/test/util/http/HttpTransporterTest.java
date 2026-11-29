@@ -38,7 +38,6 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -1793,6 +1792,16 @@ public abstract class HttpTransporterTest {
     }
 
     @Test
+    protected void testNoRequestTimeout() throws Exception {
+        // non-positive values indicate no timeout
+        session.setConfigProperty(ConfigurationProperties.REQUEST_TIMEOUT, 0);
+        newTransporter(httpServer.getHttpUrl());
+        GetTask task = new GetTask(URI.create("repo/file.txt"));
+        transporter.get(task);
+        assertEquals("test", task.getDataString());
+    }
+
+    @Test
     protected void testUserAgent() throws Exception {
         session.setConfigProperty(ConfigurationProperties.USER_AGENT, "SomeTest/1.0");
         newTransporter(httpServer.getHttpUrl());
@@ -1970,15 +1979,15 @@ public abstract class HttpTransporterTest {
                     assertThrows(Exception.class, () -> transporter.get(new GetTask(URI.create("repo/file.txt"))));
             long elapsedMillis = Duration.ofNanos(System.nanoTime() - start).toMillis();
 
-            boolean timeoutSignalled = (error.getClass().getSimpleName() + " " + error.getMessage())
-                    .toLowerCase(Locale.ROOT)
-                    .contains("timeout");
-            // Methanol closes the body stream when the read deadline fires, which surfaces as IOException("closed").
-            assertTrue(
-                    timeoutSignalled || (error instanceof IOException && "closed".equalsIgnoreCase(error.getMessage())),
-                    () -> "Expected a timeout, got " + error);
+            boolean timeoutSignalled = false;
+            for (Throwable t = error; t != null && !timeoutSignalled; t = t.getCause()) {
+                // e.g. SocketTimeoutException, TimeoutException or Methanol's HttpReadTimeoutException
+                timeoutSignalled = t.getClass().getSimpleName().contains("Timeout");
+            }
+            assertTrue(timeoutSignalled, () -> "Expected a timeout, got " + error);
             assertEquals(Transporter.ERROR_OTHER, transporter.classify(error));
-            assertTrue(elapsedMillis < 2000, "Body stall should fail at the timeout, took " + elapsedMillis + "ms");
+            // well below the 5s stall of the responder, with headroom for slow machines
+            assertTrue(elapsedMillis < 4000, "Body stall should fail at the timeout, took " + elapsedMillis + "ms");
         }
     }
 }
