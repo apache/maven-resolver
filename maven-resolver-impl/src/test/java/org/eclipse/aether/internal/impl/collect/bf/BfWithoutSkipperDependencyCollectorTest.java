@@ -32,7 +32,7 @@ import org.eclipse.aether.internal.impl.collect.DependencyCollectorDelegateTestS
 public class BfWithoutSkipperDependencyCollectorTest extends DependencyCollectorDelegateTestSupport {
     @Override
     protected DependencyCollectorDelegate setupCollector(ArtifactDescriptorReader artifactDescriptorReader) {
-        session.setConfigProperty(BfDependencyCollector.CONFIG_PROP_SKIPPER, false);
+        session.setConfigProperty(BfDependencyCollector.CONFIG_PROP_SKIPPER, BfDependencyCollector.NONE_SKIPPER);
 
         return new BfDependencyCollector(
                 new StubRemoteRepositoryManager(),
