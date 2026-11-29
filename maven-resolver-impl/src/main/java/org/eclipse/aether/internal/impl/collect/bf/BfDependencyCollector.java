@@ -93,7 +93,7 @@ public class BfDependencyCollector extends DependencyCollectorDelegate {
     /**
      * The key in the repository session's {@link RepositorySystemSession#getConfigProperties()
      * configuration properties} used to store a {@link String} flag controlling the resolver's skip mode.
-     * Supported modes are "versioned" (default), "versionless" and "false", to not use skipper. The first two modes
+     * Supported modes are "versioned" (default), "versionless" and "false" (to not use skipper). The first two modes
      * are defining "function" how to map artifact coordinates to (String) key while deciding "skip" logic.
      * The "versionless" uses {@code G:A:C:E} coordinate elements only (without version), while "versioned" uses
      * all {@code G:A:C:E:V} artifact coordinates.
@@ -113,7 +113,7 @@ public class BfDependencyCollector extends DependencyCollectorDelegate {
     public static final String VERSIONED_SKIPPER = "versioned";
 
     /**
-     * The default value for {@link #CONFIG_PROP_SKIPPER}, {@code true}.
+     * The default value for {@link #CONFIG_PROP_SKIPPER}, {@code "versioned"}.
      *
      * @since 1.8.0
      */

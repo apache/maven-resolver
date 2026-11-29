@@ -45,9 +45,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * UT for {@link BfDependencyCollector}.
  */
 public class BfWithSkipperDependencyCollectorTest extends DependencyCollectorDelegateTestSupport {
+    protected String skipperMode() {
+        return BfDependencyCollector.VERSIONLESS_SKIPPER;
+    }
+
     @Override
     protected DependencyCollectorDelegate setupCollector(ArtifactDescriptorReader artifactDescriptorReader) {
-        session.setConfigProperty(BfDependencyCollector.CONFIG_PROP_SKIPPER, true);
+        session.setConfigProperty(BfDependencyCollector.CONFIG_PROP_SKIPPER, skipperMode());
 
         return new BfDependencyCollector(
                 new StubRemoteRepositoryManager(),
