@@ -136,7 +136,8 @@ final class DeferredCredentialsProvider implements CredentialsProvider {
                 workstation = guessWorkstation();
             }
 
-            return new NTCredentials(username, password, workstation, domain);
+            // the NTLM engine fails on a null password: a missing password is an empty one, as for Basic
+            return new NTCredentials(username, password != null ? password : "", workstation, domain);
         }
 
         private static String guessDomain() {

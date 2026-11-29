@@ -22,6 +22,7 @@ import java.net.ConnectException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpClient.Version;
+import java.nio.charset.StandardCharsets;
 import java.util.stream.Stream;
 
 import org.eclipse.aether.ConfigurationProperties;
@@ -114,6 +115,13 @@ class JdkTransporterTest extends HttpTransporterTest {
     protected void testAuthSchemeReuse() {}
 
     @Override
+    @Disabled(
+            "the JDK HttpClient encodes challenged Basic credentials itself: UTF-8 only if the server challenge asks for"
+                    + " it, ISO-8859-1 otherwise")
+    @Test
+    protected void testGet_AuthenticatedWithCredentialEncoding() {}
+
+    @Override
     @Disabled
     @Test
     protected void testPut_ProxyUnauthenticated() {}
@@ -171,7 +179,7 @@ class JdkTransporterTest extends HttpTransporterTest {
     void testGetBasicAuthValue() {
         assertEquals(
                 "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==",
-                JdkTransporter.getBasicAuthValue("Aladdin", "open sesame".toCharArray()));
+                JdkTransporter.getBasicAuthValue("Aladdin", "open sesame".toCharArray(), StandardCharsets.ISO_8859_1));
     }
 
     @Test

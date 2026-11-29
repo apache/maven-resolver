@@ -33,6 +33,8 @@
 
   <properties>
     <javaVersion>17</javaVersion>
+    <!-- HttpTransporterTest is the single shared test base all HTTP transport tests extend -->
+    <checkstyle.violation.ignore>FileLength</checkstyle.violation.ignore>
   </properties>
 
   <dependencies>

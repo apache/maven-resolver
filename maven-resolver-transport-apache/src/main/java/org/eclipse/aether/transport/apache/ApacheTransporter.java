@@ -167,6 +167,8 @@ final class ApacheTransporter extends AbstractTransporter implements HttpTranspo
 
     private final boolean preemptivePutAuth;
 
+    private final Charset credentialsCharset;
+
     private final boolean supportWebDav;
 
     private final boolean sendRfc9457Accept;
@@ -236,7 +238,7 @@ final class ApacheTransporter extends AbstractTransporter implements HttpTranspo
                 session, repository, ApacheTransporterConfigurationKeys.CONFIG_PROP_FOLLOW_INSECURE_REDIRECTS);
         String userAgent = HttpTransporterUtils.getUserAgent(session, repository);
 
-        Charset credentialsCharset = HttpTransporterUtils.getHttpCredentialsEncoding(session, repository);
+        this.credentialsCharset = HttpTransporterUtils.getHttpCredentialsEncoding(session, repository);
         Registry<AuthSchemeProvider> authSchemeRegistry = RegistryBuilder.<AuthSchemeProvider>create()
                 .register(AuthSchemes.BASIC, new BasicSchemeFactory(credentialsCharset))
                 .register(AuthSchemes.DIGEST, new DigestSchemeFactory(credentialsCharset))
@@ -513,7 +515,7 @@ final class ApacheTransporter extends AbstractTransporter implements HttpTranspo
     private void prepare(HttpUriRequest request, SharingHttpContext context) throws Exception {
         final boolean put = HttpPut.METHOD_NAME.equalsIgnoreCase(request.getMethod());
         if (preemptiveAuth || (preemptivePutAuth && put)) {
-            context.getAuthCache().put(server, new BasicScheme());
+            context.getAuthCache().put(server, new BasicScheme(credentialsCharset));
         }
         if (supportWebDav) {
             if (state.getWebDav() == null && (put || isPayloadPresent(request))) {
