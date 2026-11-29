@@ -27,7 +27,9 @@ to use latest patch version of Java, as HttpClient is getting bugfixes regularly
 
 ### Known issues:
 
-* Does not properly support `aether.transport.http.requestTimeout` configuration prior Java 26, see [JDK-8208693](https://bugs.openjdk.org/browse/JDK-8208693)
+* `aether.transport.http.requestTimeout` also bounds the time from sending a request until its response headers
+  arrive. For uploads this includes sending the request body, so an upload taking longer than the timeout (30 minutes
+  by default) fails, even if it is progressing.
 * No TLS Proxy support, see [here](https://dev.to/kdrakon/httpclient-can-t-connect-to-a-tls-proxy-118a)
 * No SOCKS proxy support, see [JDK-8214516](https://bugs.openjdk.org/browse/JDK-8214516)
 * In case of Proxy TLS tunneling, to enable Proxy Basic authentication, one must use `jdk.http.auth.tunneling.disabledScheme` 

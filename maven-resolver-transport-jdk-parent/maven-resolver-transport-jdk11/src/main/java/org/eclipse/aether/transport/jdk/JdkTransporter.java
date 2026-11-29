@@ -65,10 +65,14 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 
+import com.github.mizosoft.methanol.HttpReadTimeoutException;
 import com.github.mizosoft.methanol.Methanol;
 import com.github.mizosoft.methanol.RetryInterceptor;
 import com.github.mizosoft.methanol.RetryInterceptor.Context;
@@ -122,7 +126,9 @@ import static org.eclipse.aether.transport.jdk.JdkTransporterConfigurationKeys.D
  * <p>
  * Known issues:
  * <ul>
- *     <li>Does not properly support {@link ConfigurationProperties#REQUEST_TIMEOUT} prior Java 26, see <a href="https://bugs.openjdk.org/browse/JDK-8208693">JDK-8208693</a></li>
+ *     <li>{@link ConfigurationProperties#REQUEST_TIMEOUT} also bounds the time from sending a request until its
+ *     response headers arrive. For uploads this includes sending the request body, so an upload taking longer than
+ *     the timeout fails, even if it is progressing.</li>
  * </ul>
  * <p>
  * Related: <a href="https://dev.to/kdrakon/httpclient-can-t-connect-to-a-tls-proxy-118a">No TLS proxy supported</a>.
@@ -131,6 +137,27 @@ import static org.eclipse.aether.transport.jdk.JdkTransporterConfigurationKeys.D
  */
 final class JdkTransporter extends AbstractTransporter implements HttpTransporter {
     private static final Logger LOGGER = LoggerFactory.getLogger(JdkTransporter.class);
+
+    /**
+     * Methanol 1.9.0 schedules timeouts on a shared scheduler that retains cancelled tasks until their deadline
+     * (https://github.com/mizosoft/methanol/issues/196). Until the upstream fix is released, use a scheduler with the
+     * remove-on-cancel policy enabled, as proposed in https://github.com/mizosoft/methanol/pull/197. Used for both
+     * the headers and the read timeout.
+     */
+    private static final ScheduledExecutorService TIMEOUT_SCHEDULER = newTimeoutScheduler();
+
+    private static ScheduledExecutorService newTimeoutScheduler() {
+        ScheduledThreadPoolExecutor scheduler = new ScheduledThreadPoolExecutor(1, runnable -> {
+            Thread thread = new Thread(runnable, "aether-jdk-timeout");
+            thread.setDaemon(true);
+            thread.setContextClassLoader(null);
+            return thread;
+        });
+        scheduler.setRemoveOnCancelPolicy(true);
+        scheduler.setKeepAliveTime(30, TimeUnit.SECONDS);
+        scheduler.allowCoreThreadTimeOut(true);
+        return scheduler;
+    }
 
     private static final DateTimeFormatter RFC7231 = DateTimeFormatter.ofPattern(
                     "EEE, dd MMM yyyy HH:mm:ss z", Locale.ENGLISH)
@@ -417,9 +444,24 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
             if (checksums != null && !checksums.isEmpty()) {
                 checksums.forEach(task::setChecksum);
             }
+        } catch (IOException e) {
+            throw readTimeoutOr(e);
         } finally {
             closeBody(response);
         }
+    }
+
+    /**
+     * The JDK response body stream reports a fired read timeout as {@code IOException("closed")}, with the timeout
+     * as cause; report the timeout itself instead.
+     */
+    private static IOException readTimeoutOr(IOException e) {
+        for (Throwable cause = e.getCause(); cause != null; cause = cause.getCause()) {
+            if (cause instanceof HttpReadTimeoutException) {
+                return (HttpReadTimeoutException) cause;
+            }
+        }
+        return e;
     }
 
     private Map<TransferEvent.TransportPropertyKey, Object> createTransportProperties(HttpResponse<?> response) {
@@ -816,11 +858,15 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
                                 ? HttpClient.Redirect.NEVER
                                 : HttpClient.Redirect.NORMAL)
                 .connectTimeout(Duration.ofMillis(connectTimeout))
-                // this only considers the time until the response header is received, see
-                // https://bugs.openjdk.org/browse/JDK-8208693
-                // but better than nothing
-                .requestTimeout(Duration.ofMillis(requestTimeout))
                 .sslContext(sslContext);
+        if (requestTimeout > 0) {
+            // not the JDK request timeout: its scope differs between Java versions (since Java 26 it limits the
+            // whole exchange, see https://bugs.openjdk.org/browse/JDK-8208693), while requestTimeout is about
+            // inactivity; the headers timeout bounds the wait for response headers, the read timeout bounds
+            // stalls between reads of the response body
+            builder.headersTimeout(Duration.ofMillis(requestTimeout), TIMEOUT_SCHEDULER)
+                    .readTimeout(Duration.ofMillis(requestTimeout), TIMEOUT_SCHEDULER);
+        }
 
         if (insecure) {
             SSLParameters sslParameters = sslContext.getDefaultSSLParameters();

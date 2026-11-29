@@ -224,6 +224,14 @@ final class JettyTransporter extends AbstractTransporter implements HttpTranspor
         }
     }
 
+    /**
+     * The time to wait for the response headers; non-positive request timeout means no timeout (as with the idle
+     * timeout of the client).
+     */
+    private long responseTimeoutMillis() {
+        return requestTimeout > 0 ? requestTimeout : Long.MAX_VALUE;
+    }
+
     @Override
     protected void implPeek(PeekTask task) throws Exception {
         for (int attempt = 0; ; attempt++) {
@@ -304,7 +312,7 @@ final class JettyTransporter extends AbstractTransporter implements HttpTranspor
             listener = new InputStreamResponseListener();
             request.send(listener);
             try {
-                response = listener.get(requestTimeout, TimeUnit.MILLISECONDS);
+                response = listener.get(responseTimeoutMillis(), TimeUnit.MILLISECONDS);
             } catch (ExecutionException | TimeoutException e) {
                 Throwable t = e instanceof ExecutionException ? e.getCause() : e;
                 if (retryHandler.shouldRetry(attempt, t)) {
@@ -492,7 +500,7 @@ final class JettyTransporter extends AbstractTransporter implements HttpTranspor
                         }
                     })
                     .send(listener);
-            response = listener.get(requestTimeout, TimeUnit.MILLISECONDS);
+            response = listener.get(responseTimeoutMillis(), TimeUnit.MILLISECONDS);
             // On some platforms (macOS) with certain configurations (proxy auth, TLS/HTTP2),
             // Jetty may complete a small PUT without firing onRequestContent callbacks, leaving
             // the progress listener uninformed even though the upload was sent.
