@@ -42,9 +42,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * UT for {@link BfDependencyCollector}.
+ * UT for {@link BfDependencyCollector} with the "versionless" skipper.
  */
-public class BfWithSkipperDependencyCollectorTest extends DependencyCollectorDelegateTestSupport {
+public class BfWithVersionlessSkipperDependencyCollectorTest extends DependencyCollectorDelegateTestSupport {
+    @SuppressWarnings("deprecation")
     protected String skipperMode() {
         return BfDependencyCollector.VERSIONLESS_SKIPPER;
     }

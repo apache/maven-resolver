@@ -97,9 +97,8 @@ public class BfDependencyCollector extends DependencyCollectorDelegate {
      * are defining "function" how to map artifact coordinates to (String) key while deciding "skip" logic.
      * The "versionless" uses {@code G:A:C:E} coordinate elements only (without version), while "versioned" uses
      * all {@code G:A:C:E:V} artifact coordinates.
-     * <em>Important:</em> while "versionless" skipper may introduce noticeable performance improvements, it is
-     * NOT recommended to be used if the tree contains ranges, or if any other winner selection strategy is used
-     * than Maven default "nearest" strategy.
+     * <em>Important:</em> the "versionless" mode is deprecated, as it may silently omit the transitive dependencies
+     * of the selected version; see {@link #VERSIONLESS_SKIPPER} for details.
      *
      * @since 1.8.0
      * @configurationSource {@link RepositorySystemSession#getConfigProperties()}
@@ -109,7 +108,33 @@ public class BfDependencyCollector extends DependencyCollectorDelegate {
     public static final String CONFIG_PROP_SKIPPER = CONFIG_PROPS_PREFIX + "skipper";
 
     public static final String NONE_SKIPPER = "false";
+
+    /**
+     * The "versionless" skipper mode, that uses {@code G:A:C:E} keys.
+     *
+     * @deprecated The "versionless" skipper skips collecting the dependencies of an artifact when another version of
+     * the same artifact was already collected nearer to the root (or at the same depth, but earlier), assuming that
+     * the already collected version will win conflict resolution. This saves resolving the artifact descriptors of
+     * the losing versions and their subtrees, but the assumption cannot be verified during collection, as conflict
+     * resolution happens only after the whole graph is collected. When the assumption fails, the selected version
+     * ends up in the resolved graph without its transitive dependencies, without any error or warning. It fails
+     * when:
+     * <ul>
+     *     <li>the skipped dependency itself uses a version range (fixed for that case only, see
+     *     <a href="https://github.com/apache/maven/issues/13430">apache/maven#13430</a>);</li>
+     *     <li>a version range or an exact version requirement (like {@code [1.8.0]}) anywhere else in the graph
+     *     excludes the already collected version, so a skipped version is selected instead (see
+     *     <a href="https://github.com/apache/maven/issues/14155">apache/maven#14155</a>);</li>
+     *     <li>any version selection strategy other than "nearest" is used.</li>
+     * </ul>
+     * Users cannot tell whether their build is affected, as the triggering ranges usually come from third party
+     * POMs. The "versioned" mode ({@link #VERSIONED_SKIPPER}, the default) does not rely on this assumption: it
+     * only skips exact duplicates (same {@code G:A:C:E:V}) and always resolves the leftmost occurrence, which is the
+     * one conflict resolution selects. Use "versioned" instead; this mode will be removed in a future version.
+     */
+    @Deprecated
     public static final String VERSIONLESS_SKIPPER = "versionless";
+
     public static final String VERSIONED_SKIPPER = "versioned";
 
     /**
@@ -166,7 +191,11 @@ public class BfDependencyCollector extends DependencyCollectorDelegate {
             logger.debug("Collector skip mode disabled");
             skipperSupplier = DependencyResolutionSkipper::neverSkipper;
         } else if (VERSIONLESS_SKIPPER.equals(skipperMode)) {
-            logger.debug("Collector skip mode enabled: {} (key function GACE)", skipperMode);
+            logger.warn(
+                    "Collector skip mode '{}' is deprecated and may omit transitive dependencies of the selected"
+                            + " version; use '{}' (the default) instead",
+                    skipperMode,
+                    VERSIONED_SKIPPER);
             skipperSupplier = DependencyResolutionSkipper::defaultGACESkipper;
         } else if (VERSIONED_SKIPPER.equals(skipperMode)) {
             logger.debug("Collector skip mode enabled: {} (key function GACEV)", skipperMode);
