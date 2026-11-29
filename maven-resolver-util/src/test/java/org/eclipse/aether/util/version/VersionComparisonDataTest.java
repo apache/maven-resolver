@@ -32,7 +32,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
@@ -71,7 +70,10 @@ class VersionComparisonDataTest extends AbstractVersionTest {
 
                 // Keep empty fields: an empty version string is a valid case.
                 String[] parts = line.split("\t", -1);
-                assertEquals(3, parts.length, "Invalid data on line " + lineNumber);
+                if (parts.length != 3) {
+                    throw new IllegalArgumentException(
+                            "Expected 3 tab-separated fields on line " + lineNumber + ": " + line);
+                }
 
                 int expected;
                 if ("LT".equals(parts[2])) {
@@ -91,7 +93,7 @@ class VersionComparisonDataTest extends AbstractVersionTest {
         return result.stream();
     }
 
-    @ParameterizedTest(name = "{1} vs {2} => {0}")
+    @ParameterizedTest(name = "{1} vs {2}")
     @MethodSource("cases")
     void comparesVersionPairs(int expected, String left, String right) {
         assertOrder(expected, left, right);
