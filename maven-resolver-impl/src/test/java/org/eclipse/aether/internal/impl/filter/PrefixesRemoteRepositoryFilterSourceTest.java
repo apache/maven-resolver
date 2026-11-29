@@ -132,12 +132,7 @@ public class PrefixesRemoteRepositoryFilterSourceTest extends RemoteRepositoryFi
     protected void allowArtifact(
             DefaultRepositorySystemSession session, RemoteRepository remoteRepository, Artifact artifact) {
         try {
-            Path baseDir = session.getLocalRepository()
-                    .getBasePath()
-                    .resolve(PrefixesRemoteRepositoryFilterSource.LOCAL_REPO_PREFIX_DIR);
-            Path prefixes = baseDir.resolve(PrefixesRemoteRepositoryFilterSource.PREFIXES_FILE_PREFIX
-                    + repositoryKeyFunction.apply(remoteRepository, null)
-                    + PrefixesRemoteRepositoryFilterSource.PREFIXES_FILE_SUFFIX);
+            Path prefixes = prefixesFile(session, remoteRepository);
             Files.createDirectories(prefixes.getParent());
             Files.write(
                     prefixes,
@@ -146,6 +141,24 @@ public class PrefixesRemoteRepositoryFilterSourceTest extends RemoteRepositoryFi
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    @Override
+    protected void removeInput(DefaultRepositorySystemSession session, RemoteRepository remoteRepository) {
+        try {
+            Files.delete(prefixesFile(session, remoteRepository));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private Path prefixesFile(DefaultRepositorySystemSession session, RemoteRepository remoteRepository) {
+        return session.getLocalRepository()
+                .getBasePath()
+                .resolve(PrefixesRemoteRepositoryFilterSource.LOCAL_REPO_PREFIX_DIR)
+                .resolve(PrefixesRemoteRepositoryFilterSource.PREFIXES_FILE_PREFIX
+                        + repositoryKeyFunction.apply(remoteRepository, null)
+                        + PrefixesRemoteRepositoryFilterSource.PREFIXES_FILE_SUFFIX);
     }
 
     @Test

@@ -63,6 +63,12 @@ public abstract class RemoteRepositoryFilterSourceTestSupport {
     protected abstract void allowArtifact(
             DefaultRepositorySystemSession session, RemoteRepository remoteRepository, Artifact artifact);
 
+    /**
+     * Removes the input made by {@link #allowArtifact(DefaultRepositorySystemSession, RemoteRepository, Artifact)},
+     * if it would be reloaded for a new cache entry; sources keeping it only in session state do nothing.
+     */
+    protected void removeInput(DefaultRepositorySystemSession session, RemoteRepository remoteRepository) {}
+
     @Test
     void notEnabled() {
         enableSource(session, false);
@@ -138,6 +144,9 @@ public abstract class RemoteRepositoryFilterSourceTestSupport {
 
         RemoteRepositoryFilter filter = subject.getRemoteRepositoryFilter(session);
         assertNotNull(filter);
+        // populate the cached state, then remove the input: only the cached state can deny from now on
+        assertTrue(filter.acceptArtifact(remoteRepository, acceptedArtifact).isAccepted());
+        removeInput(session, remoteRepository);
 
         assertTrue(filter.acceptArtifact(modified, acceptedArtifact).isAccepted());
         RemoteRepositoryFilter.Result result = filter.acceptArtifact(modified, notAcceptedArtifact);

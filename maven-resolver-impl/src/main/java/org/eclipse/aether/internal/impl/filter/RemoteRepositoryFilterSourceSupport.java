@@ -91,14 +91,17 @@ public abstract class RemoteRepositoryFilterSourceSupport implements RemoteRepos
     }
 
     /**
-     * Returns the key for caching per remote repository state. It is made of the keys returned by
-     * {@link #repositoryKeys(RepositorySystemSession, RemoteRepository)}, as those select the user provided files:
-     * remote repositories selecting same files share the cached state.
+     * Returns the key for caching per remote repository state: the key produced by
+     * {@link RepositoryKeyFunctionFactory#trackingRepositoryKeyFunction(RepositorySystemSession)}, the most specific
+     * of the {@link #repositoryKeys(RepositorySystemSession, RemoteRepository)}. Remote repositories with the same
+     * tracking key share the cached state.
      *
      * @since 2.0.27
      */
     protected String repositoryCacheKey(RepositorySystemSession session, RemoteRepository remoteRepository) {
-        return String.join(" ", repositoryKeys(session, remoteRepository));
+        return repositoryKeyFunctionFactory
+                .trackingRepositoryKeyFunction(session)
+                .apply(remoteRepository, null);
     }
 
     /**
