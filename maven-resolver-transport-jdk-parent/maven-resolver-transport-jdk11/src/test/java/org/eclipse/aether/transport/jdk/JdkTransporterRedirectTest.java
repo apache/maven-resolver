@@ -62,6 +62,7 @@ class JdkTransporterRedirectTest {
     void crossHostHopDropsScopedHeaders() {
         HttpRequest hop = JdkTransporter.redirectRequest(
                 requestWithConfiguredHeaders(),
+                requestWithConfiguredHeaders(),
                 302,
                 URI.create("https://cdn.example.net/pool/a-1.0.jar"),
                 BASE_URI,
@@ -77,6 +78,7 @@ class JdkTransporterRedirectTest {
     void schemeDowngradeOrOtherPortHopDropsScopedHeaders() {
         HttpRequest hop = JdkTransporter.redirectRequest(
                 requestWithConfiguredHeaders(),
+                requestWithConfiguredHeaders(),
                 302,
                 URI.create("http://repo.example.com/maven2/a-1.0.jar"),
                 BASE_URI,
@@ -84,6 +86,7 @@ class JdkTransporterRedirectTest {
         assertFalse(hop.headers().firstValue("Authorization").isPresent());
 
         hop = JdkTransporter.redirectRequest(
+                requestWithConfiguredHeaders(),
                 requestWithConfiguredHeaders(),
                 302,
                 URI.create("https://repo.example.com:8443/maven2/a-1.0.jar"),
@@ -93,8 +96,35 @@ class JdkTransporterRedirectTest {
     }
 
     @Test
+    void hopReturningToOriginRestoresScopedHeaders() {
+        HttpRequest original = requestWithConfiguredHeaders();
+        HttpRequest away = JdkTransporter.redirectRequest(
+                original, original, 302, URI.create("https://cdn.example.net/a.jar"), BASE_URI, excludedHeaders());
+        assertFalse(away.headers().firstValue("Private-Token").isPresent());
+        HttpRequest back = JdkTransporter.redirectRequest(
+                original, away, 302, BASE_URI.resolve("a.jar"), BASE_URI, excludedHeaders());
+        assertEquals("Bearer s3cr3t", back.headers().firstValue("Authorization").orElse(null));
+        assertEquals("t0ken", back.headers().firstValue("Private-Token").orElse(null));
+    }
+
+    @Test
+    void crossOriginHopAlwaysDropsAuthorization() {
+        // e.g. origin scoping disabled, but redirects followed by the transporter (token header, insecure redirects)
+        HttpRequest hop = JdkTransporter.redirectRequest(
+                requestWithConfiguredHeaders(),
+                requestWithConfiguredHeaders(),
+                302,
+                URI.create("https://cdn.example.net/a.jar"),
+                BASE_URI,
+                new TreeSet<>(String.CASE_INSENSITIVE_ORDER));
+        assertFalse(hop.headers().firstValue("Authorization").isPresent());
+        assertEquals("t0ken", hop.headers().firstValue("Private-Token").orElse(null));
+    }
+
+    @Test
     void sameOriginHopKeepsAllHeaders() {
         HttpRequest hop = JdkTransporter.redirectRequest(
+                requestWithConfiguredHeaders(),
                 requestWithConfiguredHeaders(),
                 302,
                 BASE_URI.resolve("g/a/1.0/a-1.0.jar.moved"),
@@ -108,6 +138,7 @@ class JdkTransporterRedirectTest {
     @Test
     void sameOriginComparisonIsCaseInsensitiveAndPortAware() {
         HttpRequest hop = JdkTransporter.redirectRequest(
+                requestWithConfiguredHeaders(),
                 requestWithConfiguredHeaders(),
                 302,
                 URI.create("HTTPS://REPO.EXAMPLE.COM:443/maven2/a-1.0.jar"),
@@ -124,7 +155,7 @@ class JdkTransporterRedirectTest {
                 .GET()
                 .build();
         HttpRequest hop = JdkTransporter.redirectRequest(
-                previous, 302, URI.create("https://cdn.example.net/a.jar"), BASE_URI, excludedHeaders());
+                previous, previous, 302, URI.create("https://cdn.example.net/a.jar"), BASE_URI, excludedHeaders());
         assertFalse(hop.headers().firstValue("Authorization").isPresent());
     }
 
@@ -136,11 +167,11 @@ class JdkTransporterRedirectTest {
                 .build();
         assertEquals(
                 "GET",
-                JdkTransporter.redirectRequest(put, 303, BASE_URI.resolve("b.jar"), BASE_URI, excludedHeaders())
+                JdkTransporter.redirectRequest(put, put, 303, BASE_URI.resolve("b.jar"), BASE_URI, excludedHeaders())
                         .method());
         assertEquals(
                 "PUT",
-                JdkTransporter.redirectRequest(put, 307, BASE_URI.resolve("b.jar"), BASE_URI, excludedHeaders())
+                JdkTransporter.redirectRequest(put, put, 307, BASE_URI.resolve("b.jar"), BASE_URI, excludedHeaders())
                         .method());
     }
 

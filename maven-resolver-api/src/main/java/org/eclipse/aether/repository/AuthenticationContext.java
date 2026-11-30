@@ -71,6 +71,28 @@ public final class AuthenticationContext implements Closeable {
     public static final String PASSWORD = "password";
 
     /**
+     * The key used to store the names of the HTTP headers carrying tokens, comma separated, for example
+     * {@code Authorization} or {@code CF-Access-Client-Id,CF-Access-Client-Secret}. The value of each listed header is
+     * stored under key {@link #HTTP_TOKEN_VALUE_PREFIX} followed by the header name, spelled as listed. The
+     * corresponding authentication data should be of type {@link String}. HTTP transports (except Wagon) send all
+     * token headers preemptively, always scoped to the repository origin, and when one of them is
+     * {@code Authorization}, it takes precedence over {@link #USERNAME} and {@link #PASSWORD}.
+     *
+     * @since 2.0.27
+     */
+    public static final String HTTP_TOKEN_HEADERS = "http.token.headers";
+
+    /**
+     * The key prefix used to store a token: the full value of an HTTP header listed in {@link #HTTP_TOKEN_HEADERS},
+     * for example {@code Bearer <token>} for {@code Authorization}, stored under key
+     * {@code "http.token.value.Authorization"}. The corresponding authentication data should be of type
+     * {@code char[]} or {@link String}.
+     *
+     * @since 2.0.27
+     */
+    public static final String HTTP_TOKEN_VALUE_PREFIX = "http.token.value.";
+
+    /**
      * The key used to store the NTLM domain. The corresponding authentication data should be of type {@link String}.
      */
     public static final String NTLM_DOMAIN = "ntlm.domain";

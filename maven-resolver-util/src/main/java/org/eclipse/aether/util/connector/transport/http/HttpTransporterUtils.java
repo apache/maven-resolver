@@ -23,14 +23,19 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.UnknownHostException;
 import java.nio.charset.Charset;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.regex.Pattern;
 
 import org.eclipse.aether.ConfigurationProperties;
 import org.eclipse.aether.RepositorySystemSession;
+import org.eclipse.aether.repository.AuthenticationContext;
 import org.eclipse.aether.repository.RemoteRepository;
 import org.eclipse.aether.util.ConfigUtils;
 
@@ -113,6 +118,121 @@ public final class HttpTransporterUtils {
                 Collections.emptyMap(),
                 ConfigurationProperties.HTTP_HEADERS + "." + repository.getId(),
                 ConfigurationProperties.HTTP_HEADERS);
+    }
+
+    /**
+     * RFC 9110 field name ("token" characters).
+     */
+    private static final Pattern TOKEN_HEADER_NAME = Pattern.compile("[!#$%&'*+.^_`|~0-9A-Za-z-]+");
+
+    /**
+     * Headers managed by the HTTP clients or connection level, refused as token header. Besides the headers refused by
+     * the Java HttpClient (JDK transport), this includes the ones {@code HttpURLConnection} (URL transport) silently
+     * drops, so a token header behaves the same with every transport.
+     */
+    private static final Set<String> RESTRICTED_TOKEN_HEADERS = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+
+    static {
+        RESTRICTED_TOKEN_HEADERS.addAll(Arrays.asList(
+                "Access-Control-Request-Headers",
+                "Access-Control-Request-Method",
+                "Connection",
+                "Content-Length",
+                "Content-Transfer-Encoding",
+                "Expect",
+                "Host",
+                "Keep-Alive",
+                "Origin",
+                "Proxy-Authorization",
+                "TE",
+                "Trailer",
+                "Transfer-Encoding",
+                "Upgrade",
+                "Via"));
+    }
+
+    /**
+     * Tells whether given name is allowed as HTTP token header name ({@link AuthenticationContext#HTTP_TOKEN_HEADERS}):
+     * it must be a valid RFC 9110 field name, and not a header managed by the HTTP clients or the connection, nor
+     * start with {@code Sec-} (silently dropped by {@code HttpURLConnection}, used by the URL transport). Usable
+     * for early validation, for example of user settings; {@link #putTokenHeaders(AuthenticationContext, Map)} applies
+     * the same rule.
+     *
+     * @param name the header name, may be {@code null}
+     * @return {@code true} if the name is allowed
+     * @since 2.0.27
+     */
+    public static boolean isValidTokenHeaderName(String name) {
+        return name != null
+                && TOKEN_HEADER_NAME.matcher(name).matches()
+                && !RESTRICTED_TOKEN_HEADERS.contains(name)
+                && !name.regionMatches(true, 0, "Sec-", 0, 4);
+    }
+
+    /**
+     * Tells whether given value is allowed as HTTP token ({@link AuthenticationContext#HTTP_TOKEN_VALUE_PREFIX}): it
+     * must not be blank, and may contain only visible ASCII characters, spaces and tabs, so every transport sends it
+     * the same way. Usable for early validation, for example of user settings;
+     * {@link #putTokenHeaders(AuthenticationContext, Map)} applies the same rule.
+     *
+     * @param value the token, may be {@code null}
+     * @return {@code true} if the value is allowed
+     * @since 2.0.27
+     */
+    public static boolean isValidTokenValue(String value) {
+        if (value == null || value.trim().isEmpty()) {
+            return false;
+        }
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if ((c < 0x20 && c != '\t') || c > 0x7E) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Puts the token headers (listed in {@link AuthenticationContext#HTTP_TOKEN_HEADERS}, each with value stored under
+     * {@link AuthenticationContext#HTTP_TOKEN_VALUE_PREFIX} followed by the header name) into given headers, replacing
+     * any header with the same name (case insensitive). Token headers are authentication: transports must never send
+     * them outside the repository origin, regardless of {@link ConfigurationProperties#HTTP_ORIGIN_SCOPED_HEADERS}.
+     *
+     * @param authContext the repository authentication context, may be {@code null}
+     * @param headers the headers to put the token headers into, must not be {@code null}
+     * @return the names of the token headers, case insensitive, never {@code null}, empty if authentication carries
+     *         no token
+     * @throws IllegalArgumentException if a listed header name is not allowed or listed twice, or its token is missing
+     *                                  or not a valid header value
+     * @since 2.0.27
+     */
+    public static Set<String> putTokenHeaders(
+            AuthenticationContext authContext, Map<? super String, ? super String> headers) {
+        String names = authContext != null ? authContext.get(AuthenticationContext.HTTP_TOKEN_HEADERS) : null;
+        if (names == null) {
+            return Collections.emptySet();
+        }
+        // validate all first, so nothing is put if any is invalid
+        Map<String, String> tokens = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (String name : names.split(",", -1)) {
+            String trimmed = name.trim();
+            if (!isValidTokenHeaderName(trimmed)) {
+                throw new IllegalArgumentException("Invalid HTTP token header name: " + trimmed);
+            }
+            if (tokens.containsKey(trimmed)) {
+                throw new IllegalArgumentException("Duplicate HTTP token header name: " + trimmed);
+            }
+            String value = authContext.get(AuthenticationContext.HTTP_TOKEN_VALUE_PREFIX + trimmed);
+            if (!isValidTokenValue(value)) {
+                // never include the value itself: it is a secret
+                throw new IllegalArgumentException("Missing or invalid HTTP token value for header " + trimmed
+                        + ": must not be blank, and must contain only visible ASCII characters, spaces and tabs");
+            }
+            tokens.put(trimmed, value);
+        }
+        headers.keySet().removeIf(k -> tokens.containsKey(String.valueOf(k)));
+        headers.putAll(tokens);
+        return Collections.unmodifiableSet(tokens.keySet());
     }
 
     /**

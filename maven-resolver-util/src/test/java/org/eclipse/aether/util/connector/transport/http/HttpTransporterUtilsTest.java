@@ -21,18 +21,25 @@ package org.eclipse.aether.util.connector.transport.http;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 import org.eclipse.aether.ConfigurationProperties;
 import org.eclipse.aether.DefaultRepositorySystemSession;
 import org.eclipse.aether.internal.test.util.TestUtils;
+import org.eclipse.aether.repository.Authentication;
+import org.eclipse.aether.repository.AuthenticationContext;
 import org.eclipse.aether.repository.RemoteRepository;
+import org.eclipse.aether.util.repository.AuthenticationBuilder;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -257,5 +264,233 @@ public class HttpTransporterUtilsTest {
         Set<Integer> codes = HttpTransporterUtils.getHttpServiceUnavailableCodes(session, repository);
 
         assertEquals(new HashSet<>(Arrays.asList(502, 504)), codes);
+    }
+
+    private static Map<String, String> map(String... keyValues) {
+        Map<String, String> result = new HashMap<>();
+        for (int i = 0; i < keyValues.length; i += 2) {
+            result.put(keyValues[i], keyValues[i + 1]);
+        }
+        return result;
+    }
+
+    private static Map<String, String> putTokenHeaders(Authentication auth, Map<String, String> headers) {
+        RemoteRepository repository = new RemoteRepository.Builder("test", "default", "https://localhost")
+                .setAuthentication(auth)
+                .build();
+        try (AuthenticationContext context = AuthenticationContext.forRepository(TestUtils.newSession(), repository)) {
+            HttpTransporterUtils.putTokenHeaders(context, headers);
+        }
+        return headers;
+    }
+
+    @Test
+    void putTokenHeaders() {
+        assertTrue(HttpTransporterUtils.putTokenHeaders(null, new HashMap<>()).isEmpty());
+        assertEquals(
+                Collections.singletonMap("X", "y"),
+                putTokenHeaders(new AuthenticationBuilder().addUsername("u").build(), map("X", "y")));
+
+        Map<String, String> headers = map("private-token", "configured", "X", "y");
+        putTokenHeaders(
+                new AuthenticationBuilder()
+                        .addTokenHeader("Private-Token", "secret")
+                        .build(),
+                headers);
+        assertEquals(map("Private-Token", "secret", "X", "y"), headers);
+
+        char[] token = "secret".toCharArray();
+        Authentication bearer =
+                new AuthenticationBuilder().addBearerToken(token).build();
+        assertEquals("secret", new String(token));
+        assertEquals(
+                map("Authorization", "Bearer secret"),
+                putTokenHeaders(bearer, map("AUTHORIZATION", "Basic Zm9vOmJhcg==")));
+    }
+
+    @Test
+    void putTokenHeadersMultiple() {
+        Authentication auth = new AuthenticationBuilder()
+                .addUsername("u")
+                .addTokenHeader("CF-Access-Client-Id", "id")
+                .addTokenHeader("CF-Access-Client-Secret", "secret".toCharArray())
+                .addBearerToken("bearer")
+                .build();
+        RemoteRepository repository = new RemoteRepository.Builder("test", "default", "https://localhost")
+                .setAuthentication(auth)
+                .build();
+        Map<String, String> headers = map("cf-access-client-id", "configured", "X", "y");
+        try (AuthenticationContext context = AuthenticationContext.forRepository(TestUtils.newSession(), repository)) {
+            Set<String> names = HttpTransporterUtils.putTokenHeaders(context, headers);
+            assertEquals(3, names.size());
+            assertTrue(names.contains("authorization"));
+            assertTrue(names.contains("CF-ACCESS-CLIENT-SECRET"));
+        }
+        assertEquals(
+                map(
+                        "CF-Access-Client-Id",
+                        "id",
+                        "CF-Access-Client-Secret",
+                        "secret",
+                        "Authorization",
+                        "Bearer bearer",
+                        "X",
+                        "y"),
+                headers);
+    }
+
+    @Test
+    void addTokenHeaderTwice() {
+        AuthenticationBuilder builder = new AuthenticationBuilder().addBearerToken("first");
+        assertThrows(IllegalArgumentException.class, () -> builder.addTokenHeader("authorization", "second"));
+        char[] token = "second".toCharArray();
+        assertThrows(IllegalArgumentException.class, () -> builder.addBearerToken(token));
+        assertEquals(map("Authorization", "Bearer first"), putTokenHeaders(builder.build(), new HashMap<>()));
+    }
+
+    @Test
+    void putTokenHeadersCombined() {
+        Authentication inner =
+                new AuthenticationBuilder().addTokenHeader("X-Inner", "inner").build();
+        Authentication combined = new AuthenticationBuilder()
+                .addTokenHeader("X-Outer", "outer")
+                .addCustom(inner)
+                .build();
+        assertEquals(map("X-Outer", "outer", "X-Inner", "inner"), putTokenHeaders(combined, new HashMap<>()));
+        assertEquals(
+                combined,
+                new AuthenticationBuilder()
+                        .addTokenHeader("X-Outer", "outer")
+                        .addCustom(inner)
+                        .build());
+
+        // re-filled on a missing key, the names stay the same
+        RemoteRepository repository = new RemoteRepository.Builder("test", "default", "https://localhost")
+                .setAuthentication(combined)
+                .build();
+        try (AuthenticationContext context = AuthenticationContext.forRepository(TestUtils.newSession(), repository)) {
+            String names = context.get(AuthenticationContext.HTTP_TOKEN_HEADERS);
+            assertNull(context.get(AuthenticationContext.USERNAME));
+            assertEquals(names, context.get(AuthenticationContext.HTTP_TOKEN_HEADERS));
+        }
+
+        // same header: the token added last wins
+        assertEquals(
+                map("X-Token", "inner"),
+                putTokenHeaders(
+                        new AuthenticationBuilder()
+                                .addTokenHeader("X-Token", "outer")
+                                .addCustom(new AuthenticationBuilder()
+                                        .addTokenHeader("X-Token", "inner")
+                                        .build())
+                                .build(),
+                        new HashMap<>()));
+
+        // same header in another letter case: rejected as duplicate
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> putTokenHeaders(
+                        new AuthenticationBuilder()
+                                .addTokenHeader("X-Token", "outer")
+                                .addCustom(new AuthenticationBuilder()
+                                        .addTokenHeader("x-token", "inner")
+                                        .build())
+                                .build(),
+                        new HashMap<>()));
+    }
+
+    @Test
+    void putTokenHeadersInvalid() {
+        // listed header without token
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> putTokenHeaders(
+                        new AuthenticationBuilder()
+                                .addString(AuthenticationContext.HTTP_TOKEN_HEADERS, "X-Token")
+                                .build(),
+                        new HashMap<>()));
+        // header listed twice
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> putTokenHeaders(
+                        new AuthenticationBuilder()
+                                .addString(AuthenticationContext.HTTP_TOKEN_HEADERS, "X-Token,x-token")
+                                .addSecret(AuthenticationContext.HTTP_TOKEN_VALUE_PREFIX + "X-Token", "s")
+                                .addSecret(AuthenticationContext.HTTP_TOKEN_VALUE_PREFIX + "x-token", "s")
+                                .build(),
+                        new HashMap<>()));
+        // a comma in the header name splits it into headers without tokens
+        for (String header :
+                Arrays.asList("Host", "content-length", "Origin", "via", "Bad Header", "Bad:Header", "", "A,B")) {
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> putTokenHeaders(
+                            new AuthenticationBuilder()
+                                    .addTokenHeader(header, "s")
+                                    .build(),
+                            new HashMap<>()),
+                    header);
+        }
+        // one invalid token header: none is put
+        Map<String, String> headers = map("X", "y");
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> putTokenHeaders(
+                        new AuthenticationBuilder()
+                                .addTokenHeader("X-Token", "s")
+                                .addTokenHeader("Host", "s")
+                                .build(),
+                        headers));
+        assertEquals(map("X", "y"), headers);
+        IllegalArgumentException e = assertThrows(
+                IllegalArgumentException.class,
+                () -> putTokenHeaders(
+                        new AuthenticationBuilder()
+                                .addTokenHeader("X-Token", "sec\r\nret")
+                                .build(),
+                        new HashMap<>()));
+        assertFalse(e.getMessage().contains("sec"), e.getMessage());
+        for (String value : Arrays.asList("", "  ", "s\u00e9cret", "secr\u20act")) {
+            e = assertThrows(
+                    IllegalArgumentException.class,
+                    () -> putTokenHeaders(
+                            new AuthenticationBuilder()
+                                    .addTokenHeader("X-Token", value)
+                                    .build(),
+                            new HashMap<>()),
+                    value);
+            assertFalse(!value.trim().isEmpty() && e.getMessage().contains(value), e.getMessage());
+        }
+    }
+
+    @Test
+    void isValidTokenHeaderName() {
+        for (String name : Arrays.asList("Authorization", "Private-Token", "X-Api-Key", "X-Sec-Token", "Secret")) {
+            assertTrue(HttpTransporterUtils.isValidTokenHeaderName(name), name);
+        }
+        for (String name : Arrays.asList(
+                null,
+                "",
+                "Bad Header",
+                "Host",
+                "proxy-authorization",
+                "Origin",
+                "Via",
+                "Content-Transfer-Encoding",
+                "Access-Control-Request-Method",
+                "Sec-Token",
+                "sec-fetch-mode")) {
+            assertFalse(HttpTransporterUtils.isValidTokenHeaderName(name), name);
+        }
+    }
+
+    @Test
+    void isValidTokenValue() {
+        for (String value : Arrays.asList("secret", "Bearer secret", "a\tb", "!~")) {
+            assertTrue(HttpTransporterUtils.isValidTokenValue(value), value);
+        }
+        for (String value : Arrays.asList(null, "", " \t", "a\r\nb", "a\u007Fb", "s\u00e9cret", "secr\u20act")) {
+            assertFalse(HttpTransporterUtils.isValidTokenValue(value), value);
+        }
     }
 }

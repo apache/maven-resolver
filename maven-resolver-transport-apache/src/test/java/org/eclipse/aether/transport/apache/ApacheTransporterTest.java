@@ -594,4 +594,29 @@ class ApacheTransporterTest extends HttpTransporterTest {
             assertArrayEquals(new char[secret.length], secret);
         }
     }
+
+    @Test
+    void testAuthenticationContextClearedWhenTokenHeaderRejected() {
+        List<char[]> secrets = new ArrayList<>();
+        auth = new AuthenticationBuilder()
+                .addTokenHeader("Host", "token")
+                .addCustom(new Authentication() {
+                    @Override
+                    public void fill(AuthenticationContext context, String key, Map<String, String> data) {
+                        // like SecretAuthentication: a fresh decrypted copy, only AuthenticationContext.close() clears
+                        char[] secret = "secret".toCharArray();
+                        secrets.add(secret);
+                        context.put("test.secret", secret);
+                    }
+
+                    @Override
+                    public void digest(AuthenticationDigest digest) {}
+                })
+                .build();
+        assertThrows(IllegalArgumentException.class, () -> newTransporter(httpServer.getHttpUrl()));
+        assertFalse(secrets.isEmpty());
+        for (char[] secret : secrets) {
+            assertArrayEquals(new char[secret.length], secret);
+        }
+    }
 }

@@ -32,8 +32,10 @@ import java.nio.file.StandardCopyOption;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -604,10 +606,14 @@ final class JettyTransporter extends AbstractTransporter implements HttpTranspor
         SSLContext sslContext = null;
         BasicAuthentication basicAuthentication = null;
         Charset credentialsEncoding = HttpTransporterUtils.getHttpCredentialsEncoding(session, repository);
+        Set<String> tokenHeaders = Collections.emptySet();
         try (AuthenticationContext repoAuthContext = AuthenticationContext.forRepository(session, repository)) {
             if (repoAuthContext != null) {
                 sslContext = repoAuthContext.get(AuthenticationContext.SSL_CONTEXT, SSLContext.class);
-
+                tokenHeaders = HttpTransporterUtils.putTokenHeaders(repoAuthContext, headers);
+            }
+            // Authorization token takes precedence over username and password
+            if (repoAuthContext != null && !tokenHeaders.contains(HttpHeader.AUTHORIZATION.asString())) {
                 String username = repoAuthContext.get(AuthenticationContext.USERNAME);
                 // authentication may carry no credentials at all (e.g. only SSL context)
                 if (username != null) {
@@ -754,7 +760,7 @@ final class JettyTransporter extends AbstractTransporter implements HttpTranspor
             if (redirectMode == RedirectMode.SAME_AUTHORITY) {
                 httpClient.getRequestListeners().addQueuedListener(new SameAuthorityRedirectGuard(baseUri));
             }
-            if (originScopedHeaders) {
+            if (originScopedHeaders || !tokenHeaders.isEmpty()) {
                 // Jetty's redirector copies the request headers onto every redirect hop it follows; scope configured
                 // headers (and preemptively applied Authorization) to the repository origin so a cross-origin redirect
                 // does not replay them to the redirect target. The copied redirect request passes through the
@@ -764,18 +770,28 @@ final class JettyTransporter extends AbstractTransporter implements HttpTranspor
                 // Only register the listener when there are actual credentials or configured headers to protect:
                 // without preemptive authentication or user-configured headers, there is nothing on the request
                 // that could leak to a redirect target, so registering the listener would be a no-op.
-                Map<String, String> configuredHeaders = HttpTransporterUtils.getHttpHeaders(session, repository);
-                boolean hasPreemptiveAuth = basicAuthentication != null;
-                boolean hasConfiguredHeaders = configuredHeaders != null && !configuredHeaders.isEmpty();
-                if (hasPreemptiveAuth || hasConfiguredHeaders) {
-                    TreeSet<String> scopedHeaderNames = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-                    scopedHeaderNames.add(HttpHeader.AUTHORIZATION.asString());
+                // Token headers are authentication, so they are scoped to the origin even if configured headers are
+                // not.
+                TreeSet<String> scopedHeaderNames = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+                if (originScopedHeaders) {
+                    Map<String, String> configuredHeaders = HttpTransporterUtils.getHttpHeaders(session, repository);
+                    boolean hasConfiguredHeaders = configuredHeaders != null && !configuredHeaders.isEmpty();
+                    if (basicAuthentication != null || hasConfiguredHeaders) {
+                        scopedHeaderNames.add(HttpHeader.AUTHORIZATION.asString());
+                    }
                     if (hasConfiguredHeaders) {
                         scopedHeaderNames.addAll(configuredHeaders.keySet());
                     }
+                }
+                scopedHeaderNames.addAll(tokenHeaders);
+                if (!scopedHeaderNames.isEmpty()) {
+                    // reapplied on requests to the origin: redirect hops may have lost them (see listener)
+                    HashMap<String, String> originHeaders = new HashMap<>(headers);
+                    originHeaders.keySet().retainAll(scopedHeaderNames);
                     httpClient
                             .getRequestListeners()
-                            .addHeadersListener(new OriginScopedHeadersListener(baseUri, scopedHeaderNames));
+                            .addHeadersListener(
+                                    new OriginScopedHeadersListener(baseUri, scopedHeaderNames, originHeaders));
                 }
             }
 

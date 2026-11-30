@@ -22,23 +22,33 @@ import javax.net.ssl.HostnameVerifier;
 import javax.net.ssl.SSLContext;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import org.eclipse.aether.repository.Authentication;
 import org.eclipse.aether.repository.AuthenticationContext;
+
+import static java.util.Objects.requireNonNull;
 
 /**
  * A utility class to build authentication info for repositories and proxies.
  */
 public final class AuthenticationBuilder {
 
+    private static final String AUTHORIZATION = "Authorization";
+
+    private static final String BEARER = "Bearer ";
+
     private final List<Authentication> authentications;
+
+    private final List<String> tokenHeaders;
 
     /**
      * Creates a new authentication builder.
      */
     public AuthenticationBuilder() {
         authentications = new ArrayList<>();
+        tokenHeaders = new ArrayList<>();
     }
 
     /**
@@ -48,6 +58,11 @@ public final class AuthenticationBuilder {
      * @return the authentication or {@code null} if no authentication data was supplied to the builder
      */
     public Authentication build() {
+        List<Authentication> authentications = this.authentications;
+        if (!tokenHeaders.isEmpty()) {
+            authentications = new ArrayList<>(authentications);
+            authentications.add(new TokenHeadersAuthentication(tokenHeaders));
+        }
         if (authentications.isEmpty()) {
             return null;
         }
@@ -86,6 +101,96 @@ public final class AuthenticationBuilder {
      */
     public AuthenticationBuilder addPassword(char[] password) {
         return addSecret(AuthenticationContext.PASSWORD, password);
+    }
+
+    /**
+     * Adds an HTTP token header to the authentication: the HTTP transports send header {@code header} with value
+     * {@code value} on every request to the repository origin. May be invoked multiple times, with different headers,
+     * to send multiple token headers. Token headers of authentications built separately and combined (for example via
+     * {@link #addCustom(Authentication)}) are all sent; for the same header name, the token added last wins, as with
+     * any other authentication data, while the same header in another letter case is rejected by the transports.
+     *
+     * @param header the name of the HTTP header, for example {@code Private-Token}, must not be {@code null} if value
+     *               is given
+     * @param value the full header value (the token), may be {@code null}
+     * @return this builder for chaining, never {@code null}
+     * @throws IllegalArgumentException if a token was already added for this header (case insensitive)
+     * @see AuthenticationContext#HTTP_TOKEN_HEADERS
+     * @see AuthenticationContext#HTTP_TOKEN_VALUE_PREFIX
+     * @since 2.0.27
+     */
+    public AuthenticationBuilder addTokenHeader(String header, String value) {
+        if (value != null) {
+            addSecret(tokenValueKey(header), value);
+        }
+        return this;
+    }
+
+    /**
+     * Adds an HTTP token header to the authentication. The resulting authentication object uses an encrypted copy of
+     * the supplied character data and callers are advised to clear the input array soon after this method returns.
+     *
+     * @param header the name of the HTTP header, for example {@code Private-Token}, must not be {@code null} if value
+     *               is given
+     * @param value the full header value (the token), may be {@code null}
+     * @return this builder for chaining, never {@code null}
+     * @throws IllegalArgumentException if a token was already added for this header (case insensitive)
+     * @see #addTokenHeader(String, String)
+     * @since 2.0.27
+     */
+    public AuthenticationBuilder addTokenHeader(String header, char[] value) {
+        if (value != null) {
+            addSecret(tokenValueKey(header), value);
+        }
+        return this;
+    }
+
+    private String tokenValueKey(String header) {
+        requireNonNull(header, "header cannot be null");
+        if (tokenHeaders.stream().anyMatch(header::equalsIgnoreCase)) {
+            throw new IllegalArgumentException("Token for HTTP header " + header + " already added");
+        }
+        tokenHeaders.add(header);
+        return AuthenticationContext.HTTP_TOKEN_VALUE_PREFIX + header;
+    }
+
+    /**
+     * Adds bearer token to the authentication, sent as {@code Authorization: Bearer <token>} header. When present,
+     * HTTP transports use it instead of username and password.
+     *
+     * @param token the bearer token, may be {@code null}
+     * @return this builder for chaining, never {@code null}
+     * @throws IllegalArgumentException if a token was already added for the {@code Authorization} header
+     * @see #addTokenHeader(String, String)
+     * @since 2.0.27
+     */
+    public AuthenticationBuilder addBearerToken(String token) {
+        return addTokenHeader(AUTHORIZATION, token != null ? BEARER + token : null);
+    }
+
+    /**
+     * Adds bearer token to the authentication, sent as {@code Authorization: Bearer <token>} header. The resulting
+     * authentication object uses an encrypted copy of the supplied character data and callers are advised to clear
+     * the input array soon after this method returns.
+     *
+     * @param token the bearer token, may be {@code null}
+     * @return this builder for chaining, never {@code null}
+     * @throws IllegalArgumentException if a token was already added for the {@code Authorization} header
+     * @see #addBearerToken(String)
+     * @since 2.0.27
+     */
+    public AuthenticationBuilder addBearerToken(char[] token) {
+        if (token != null) {
+            char[] value = new char[BEARER.length() + token.length];
+            BEARER.getChars(0, BEARER.length(), value, 0);
+            System.arraycopy(token, 0, value, BEARER.length(), token.length);
+            try {
+                addTokenHeader(AUTHORIZATION, value);
+            } finally {
+                Arrays.fill(value, '\0');
+            }
+        }
+        return this;
     }
 
     /**

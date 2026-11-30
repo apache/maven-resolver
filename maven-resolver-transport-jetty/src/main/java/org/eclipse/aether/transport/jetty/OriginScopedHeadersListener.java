@@ -20,7 +20,9 @@ package org.eclipse.aether.transport.jetty;
 
 import java.net.URI;
 import java.util.Collection;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 
 import org.eclipse.aether.ConfigurationProperties;
@@ -40,7 +42,11 @@ import org.eclipse.jetty.client.Request;
  * not the repository origin (same scheme, case-insensitive host and effective port) confines them to the
  * repository itself. Challenge-based authentication from the authentication store is URI-scoped by Jetty already
  * and is unaffected. Can be disabled via
- * {@link ConfigurationProperties#HTTP_ORIGIN_SCOPED_HEADERS}.
+ * {@link ConfigurationProperties#HTTP_ORIGIN_SCOPED_HEADERS}; token headers are scoped regardless.
+ * <p>
+ * Requests targeting the repository origin get the given origin headers (re)applied: Jetty's request copy drops
+ * {@code Authorization} even on a same-origin redirect hop, and a hop returning to the repository origin after a
+ * cross-origin one would otherwise lack the headers removed on the way out.
  * <p>
  * Registered as a {@link Request.HeadersListener} rather than a {@link Request.QueuedListener} so that the
  * callback fires <em>after</em> Jetty's content decoder factories have populated the {@code Accept-Encoding}
@@ -53,10 +59,14 @@ final class OriginScopedHeadersListener implements Request.HeadersListener {
 
     private final Set<String> scopedHeaderNames;
 
-    OriginScopedHeadersListener(URI origin, Collection<String> scopedHeaderNames) {
+    private final Map<String, String> originHeaders;
+
+    OriginScopedHeadersListener(URI origin, Collection<String> scopedHeaderNames, Map<String, String> originHeaders) {
         this.origin = origin;
         this.scopedHeaderNames = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         this.scopedHeaderNames.addAll(scopedHeaderNames);
+        this.originHeaders = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        this.originHeaders.putAll(originHeaders);
     }
 
     @Override
@@ -72,6 +82,13 @@ final class OriginScopedHeadersListener implements Request.HeadersListener {
                     headers.remove(scopedHeaderName);
                 }
             });
+        } else if (!originHeaders.isEmpty()) {
+            // only when missing: never replace a value set for this request
+            request.headers(headers -> originHeaders.forEach((name, value) -> {
+                if (!headers.contains(name)) {
+                    headers.put(name, value);
+                }
+            }));
         }
     }
 }
