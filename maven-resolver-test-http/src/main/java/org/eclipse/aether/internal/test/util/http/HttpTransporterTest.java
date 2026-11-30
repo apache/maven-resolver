@@ -85,6 +85,7 @@ import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import static java.util.Objects.requireNonNull;
@@ -759,6 +760,89 @@ public abstract class HttpTransporterTest {
         assertEquals(task.getDataString(), listener.getBaos().toString(StandardCharsets.UTF_8));
     }
 
+    private static Authentication tokenAuth(String header, String token) {
+        AuthenticationBuilder builder = new AuthenticationBuilder();
+        return ("Authorization".equals(header) ? builder.addBearerToken(token) : builder.addTokenHeader(header, token))
+                .build();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Authorization, Bearer testtoken", "Private-Token, testtoken"})
+    protected void testGet_TokenAuthentication(String header, String value) throws Exception {
+        httpServer.setTokenAuthentication(header, value);
+        auth = tokenAuth(header, "wrongtoken");
+        newTransporter(httpServer.getHttpUrl());
+        HttpTransporterException e = assertThrows(
+                HttpTransporterException.class, () -> transporter.get(new GetTask(URI.create("repo/file.txt"))));
+        assertEquals(401, e.getStatusCode());
+
+        auth = tokenAuth(header, "testtoken");
+        session.setConfigProperty(ConfigurationProperties.HTTP_HEADERS, Map.of(header.toLowerCase(), "wrong"));
+        newTransporter(httpServer.getHttpUrl());
+        RecordingTransportListener listener = new RecordingTransportListener();
+        GetTask task = new GetTask(URI.create("repo/file.txt")).setListener(listener);
+        transporter.get(task);
+        assertEquals("test", task.getDataString());
+        assertEquals(1, listener.getStartedCount());
+    }
+
+    private static Authentication cfAccessAuth(String secret) {
+        // Cloudflare Access service token: both headers are required
+        return new AuthenticationBuilder()
+                .addTokenHeader("CF-Access-Client-Id", "client-id")
+                .addTokenHeader("CF-Access-Client-Secret", secret)
+                .build();
+    }
+
+    @Test
+    protected void testGet_MultipleTokenHeaders() throws Exception {
+        httpServer.setTokenAuthentication("CF-Access-Client-Id", "client-id");
+        httpServer.setTokenAuthentication("CF-Access-Client-Secret", "client-secret");
+        auth = cfAccessAuth("wrong-secret");
+        newTransporter(httpServer.getHttpUrl());
+        HttpTransporterException e = assertThrows(
+                HttpTransporterException.class, () -> transporter.get(new GetTask(URI.create("repo/file.txt"))));
+        assertEquals(401, e.getStatusCode());
+
+        auth = cfAccessAuth("client-secret");
+        newTransporter(httpServer.getHttpUrl());
+        RecordingTransportListener listener = new RecordingTransportListener();
+        GetTask task = new GetTask(URI.create("repo/file.txt")).setListener(listener);
+        transporter.get(task);
+        assertEquals("test", task.getDataString());
+        assertEquals(1, listener.getStartedCount());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Authorization, Bearer testtoken", "Private-Token, testtoken"})
+    protected void testGet_TokenWithBasic(String header, String value) throws Exception {
+        // Authorization token takes precedence over username and password, any other token header goes along
+        httpServer.setAuthentication("Authorization".equals(header) ? null : "testuser", "testpass");
+        httpServer.setTokenAuthentication(header, value);
+        auth = new AuthenticationBuilder()
+                .addUsername("testuser")
+                .addPassword("testpass")
+                .addCustom(tokenAuth(header, "testtoken"))
+                .build();
+        newTransporter(httpServer.getHttpUrl());
+        GetTask task = new GetTask(URI.create("repo/file.txt"));
+        transporter.get(task);
+        assertEquals("test", task.getDataString());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Authorization, Bearer testtoken", "Private-Token, testtoken"})
+    protected void testGet_TokenWithPreemptiveBasic(String header, String value) throws Exception {
+        session.setConfigProperty(ConfigurationProperties.HTTP_PREEMPTIVE_AUTH, true);
+        testGet_TokenWithBasic(header, value);
+        if ("Authorization".equals(header)) {
+            // preemptive Basic credentials must neither replace nor accompany an Authorization token
+            for (HttpServer.LogEntry entry : httpServer.getLogEntries()) {
+                assertEquals(value, entry.getRequestHeaders().get("Authorization"), entry.getPath());
+            }
+        }
+    }
+
     @Test
     protected void testGet_Unauthenticated() throws Exception {
         httpServer.setAuthentication("testuser", "testpass");
@@ -1246,6 +1330,105 @@ public abstract class HttpTransporterTest {
                 httpServer.getLogEntries().get(httpServer.getLogEntries().size() - 1);
         assertTrue(redirectTarget.getPath().startsWith("/repo/file.txt"));
         assertNull(redirectTarget.getRequestHeaders().get("Authorization"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Authorization, true", "Authorization, false", "Private-Token, true", "Private-Token, false"})
+    protected void testGet_Redirect_TokenNotReplayed(String header, boolean scoped) throws Exception {
+        String value = "Authorization".equals(header) ? "Bearer testtoken" : "testtoken";
+        session.setConfigProperty(ConfigurationProperties.HTTP_ORIGIN_SCOPED_HEADERS, scoped);
+        httpServer.setTokenAuthentication(header, value);
+        auth = tokenAuth(header, "testtoken");
+        newTransporter(httpServer.getHttpUrl());
+
+        assertThrows(
+                Exception.class, () -> transporter.get(new GetTask(URI.create("redirect/file.txt?host=127.0.0.1"))));
+
+        assertEquals(
+                value, httpServer.getLogEntries().get(0).getRequestHeaders().get(header));
+        HttpServer.LogEntry redirectTarget =
+                httpServer.getLogEntries().get(httpServer.getLogEntries().size() - 1);
+        assertTrue(redirectTarget.getPath().startsWith("/repo/file.txt"));
+        assertNull(redirectTarget.getRequestHeaders().get(header));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Authorization, true", "Authorization, false", "Private-Token, true", "Private-Token, false"})
+    protected void testGet_Redirect_SameOriginKeepsToken(String header, boolean scoped) throws Exception {
+        String value = "Authorization".equals(header) ? "Bearer testtoken" : "testtoken";
+        session.setConfigProperty(ConfigurationProperties.HTTP_ORIGIN_SCOPED_HEADERS, scoped);
+        httpServer.setTokenAuthentication(header, value);
+        auth = tokenAuth(header, "testtoken");
+        newTransporter(httpServer.getHttpUrl());
+        GetTask task = new GetTask(URI.create("redirect/file.txt"));
+        transporter.get(task);
+        assertEquals("test", task.getDataString());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Authorization, true", "Authorization, false", "Private-Token, true", "Private-Token, false"})
+    protected void testGet_Redirect_TokenRestoredOnReturnToOrigin(String header, boolean scoped) throws Exception {
+        String value = "Authorization".equals(header) ? "Bearer testtoken" : "testtoken";
+        session.setConfigProperty(ConfigurationProperties.HTTP_ORIGIN_SCOPED_HEADERS, scoped);
+        httpServer.setTokenAuthentication(header, value);
+        auth = tokenAuth(header, "testtoken");
+        newTransporter(httpServer.getHttpUrl());
+        // repository origin -> 127.0.0.1 (another origin) -> back to repository origin
+        GetTask task = new GetTask(URI.create("redirect/file.txt?host=127.0.0.1&then=" + httpServer.getHost()));
+        transporter.get(task);
+        assertEquals("test", task.getDataString());
+        HttpServer.LogEntry away = httpServer.getLogEntries().stream()
+                .filter(e -> e.getPath().startsWith("/bounce/"))
+                .findFirst()
+                .orElseThrow(AssertionError::new);
+        assertNull(away.getRequestHeaders().get(header));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    protected void testGet_Redirect_PreemptiveAuthenticationWithTokenNotSent(boolean scoped) throws Exception {
+        // a token header makes some transports follow redirects themselves: preemptive Basic must not leak either
+        session.setConfigProperty(ConfigurationProperties.HTTP_ORIGIN_SCOPED_HEADERS, scoped);
+        session.setConfigProperty(ConfigurationProperties.HTTP_PREEMPTIVE_AUTH, true);
+        httpServer.setAuthentication("testuser", "testpass");
+        httpServer.setTokenAuthentication("Private-Token", "testtoken");
+        auth = new AuthenticationBuilder()
+                .addUsername("testuser")
+                .addPassword("testpass")
+                .addTokenHeader("Private-Token", "testtoken")
+                .build();
+        newTransporter(httpServer.getHttpUrl());
+
+        assertThrows(
+                Exception.class, () -> transporter.get(new GetTask(URI.create("redirect/file.txt?host=127.0.0.1"))));
+
+        HttpServer.LogEntry redirectTarget =
+                httpServer.getLogEntries().get(httpServer.getLogEntries().size() - 1);
+        assertTrue(redirectTarget.getPath().startsWith("/repo/file.txt"));
+        assertNull(redirectTarget.getRequestHeaders().get("Authorization"));
+        assertNull(redirectTarget.getRequestHeaders().get("Private-Token"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    protected void testGet_Redirect_MultipleTokenHeadersNotReplayed(boolean scoped) throws Exception {
+        session.setConfigProperty(ConfigurationProperties.HTTP_ORIGIN_SCOPED_HEADERS, scoped);
+        httpServer.setTokenAuthentication("CF-Access-Client-Id", "client-id");
+        httpServer.setTokenAuthentication("CF-Access-Client-Secret", "client-secret");
+        auth = cfAccessAuth("client-secret");
+        newTransporter(httpServer.getHttpUrl());
+
+        assertThrows(
+                Exception.class, () -> transporter.get(new GetTask(URI.create("redirect/file.txt?host=127.0.0.1"))));
+
+        Map<String, String> origin = httpServer.getLogEntries().get(0).getRequestHeaders();
+        assertEquals("client-id", origin.get("CF-Access-Client-Id"));
+        assertEquals("client-secret", origin.get("CF-Access-Client-Secret"));
+        HttpServer.LogEntry redirectTarget =
+                httpServer.getLogEntries().get(httpServer.getLogEntries().size() - 1);
+        assertTrue(redirectTarget.getPath().startsWith("/repo/file.txt"));
+        assertNull(redirectTarget.getRequestHeaders().get("CF-Access-Client-Id"));
+        assertNull(redirectTarget.getRequestHeaders().get("CF-Access-Client-Secret"));
     }
 
     @Test

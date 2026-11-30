@@ -30,7 +30,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.zip.GZIPInputStream;
@@ -76,6 +78,8 @@ public class UrlTransporter extends AbstractTransporter implements HttpTransport
     private final PathProcessor pathProcessor;
     private final URI baseUri;
     private final Map<String, String> headers;
+
+    private final Map<String, String> tokenHeaders;
     private final String userAgent;
     private final int connectTimeout;
     private final int requestTimeout;
@@ -115,13 +119,17 @@ public class UrlTransporter extends AbstractTransporter implements HttpTransport
             throw new NoTransporterException(repository, e.getMessage(), e);
         }
 
-        this.headers = HttpTransporterUtils.getHttpHeaders(session, repository);
+        this.headers = new HashMap<>(HttpTransporterUtils.getHttpHeaders(session, repository));
+        this.tokenHeaders = new HashMap<>();
         this.userAgent = HttpTransporterUtils.getUserAgent(session, repository);
         this.connectTimeout = HttpTransporterUtils.getHttpConnectTimeout(session, repository);
         this.requestTimeout = HttpTransporterUtils.getHttpRequestTimeout(session, repository);
         String authString = null;
         try (AuthenticationContext repoAuthContext = AuthenticationContext.forRepository(session, repository)) {
-            if (repoAuthContext != null) {
+            Set<String> tokenHeaderNames = HttpTransporterUtils.putTokenHeaders(repoAuthContext, tokenHeaders);
+            headers.keySet().removeIf(tokenHeaderNames::contains);
+            // Authorization token takes precedence over username and password
+            if (repoAuthContext != null && !tokenHeaderNames.contains(HEADER_AUTHORIZATION)) {
                 String username = repoAuthContext.get(AuthenticationContext.USERNAME);
                 String password = repoAuthContext.get(AuthenticationContext.PASSWORD);
                 if (username != null) {
@@ -290,6 +298,10 @@ public class UrlTransporter extends AbstractTransporter implements HttpTransport
         // credentials are authentication, not configured headers: never sent outside the origin
         if (currAuth != null && sameOrigin) {
             con.setRequestProperty(HEADER_AUTHORIZATION, basicAuthorization(currAuth));
+        }
+        if (sameOrigin) {
+            // token headers are authentication: only ever sent to the repository origin, regardless of header scoping
+            tokenHeaders.forEach(con::setRequestProperty);
         }
         if (currProxyAuth != null) {
             con.setRequestProperty(HEADER_PROXY_AUTHORIZATION, basicAuthorization(currProxyAuth));

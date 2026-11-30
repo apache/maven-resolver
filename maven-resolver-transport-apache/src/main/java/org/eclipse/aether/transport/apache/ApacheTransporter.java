@@ -32,6 +32,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -242,7 +243,12 @@ final class ApacheTransporter extends AbstractTransporter implements HttpTranspo
 
         this.state = state;
 
-        this.headers = HttpTransporterUtils.getHttpHeaders(session, repository);
+        HashMap<Object, Object> headers = new HashMap<>(HttpTransporterUtils.getHttpHeaders(session, repository));
+        // as configured headers they are also covered by OriginScopedHeadersInterceptor; an invalid token header
+        // fails construction, and create() then clears the auth contexts and closes the state
+        Set<String> tokenHeaders = HttpTransporterUtils.putTokenHeaders(repoAuthContext, headers);
+        this.headers = headers;
+
         this.preemptiveAuth = HttpTransporterUtils.isHttpPreemptiveAuth(session, repository);
         this.preemptivePutAuth = HttpTransporterUtils.isHttpPreemptivePutAuth(session, repository);
         this.supportWebDav = HttpTransporterUtils.isHttpSupportWebDav(session, repository);
@@ -330,14 +336,22 @@ final class ApacheTransporter extends AbstractTransporter implements HttpTranspo
                 .setDefaultAuthSchemeRegistry(authSchemeRegistry)
                 .setConnectionManager(state.getConnectionManager())
                 .setConnectionManagerShared(true)
-                .setDefaultCredentialsProvider(toCredentialsProvider(server, repoAuthContext, proxy, proxyAuthContext))
+                .setDefaultCredentialsProvider(toCredentialsProvider(
+                        server,
+                        // Authorization token takes precedence over username and password
+                        tokenHeaders.contains(HttpHeaders.AUTHORIZATION) ? null : repoAuthContext,
+                        proxy,
+                        proxyAuthContext))
                 .setProxy(proxy);
-        if (HttpTransporterUtils.isOriginScopedHeaders(
-                session, repository, ApacheTransporterConfigurationKeys.CONFIG_PROP_ORIGIN_SCOPED_HEADERS)) {
+        boolean originScopedHeaders = HttpTransporterUtils.isOriginScopedHeaders(
+                session, repository, ApacheTransporterConfigurationKeys.CONFIG_PROP_ORIGIN_SCOPED_HEADERS);
+        if (originScopedHeaders || !tokenHeaders.isEmpty()) {
             // Configured headers are per-repository data and frequently carry credentials; scope them to the
             // repository origin so a cross-origin redirect hop does not replay them to the redirect target.
             // Challenge-based credentials are host-scoped by the credentials provider already.
-            builder.addInterceptorLast(new OriginScopedHeadersInterceptor(server, this.headers.keySet()));
+            // Token headers are authentication, so they are scoped to the origin even if configured headers are not.
+            builder.addInterceptorLast(new OriginScopedHeadersInterceptor(
+                    server, originScopedHeaders ? this.headers.keySet() : tokenHeaders));
         }
         final boolean useSystemProperties = ConfigUtils.getBoolean(
                 session,

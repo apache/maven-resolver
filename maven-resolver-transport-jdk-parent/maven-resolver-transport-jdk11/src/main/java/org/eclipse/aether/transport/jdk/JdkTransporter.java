@@ -213,8 +213,6 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
 
     private final Map<String, String> headers;
 
-    private final boolean originScopedHeaders;
-
     private final RedirectMode redirectMode;
 
     private final boolean followInsecureRedirect;
@@ -297,15 +295,19 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
         this.preemptivePutAuth = HttpTransporterUtils.isHttpPreemptivePutAuth(session, repository);
         this.sendRfc9457Accept = HttpTransporterUtils.isHttpSendRfc9457Accept(session, repository);
 
-        this.originScopedHeaders = HttpTransporterUtils.isOriginScopedHeaders(
+        boolean originScopedHeaders = HttpTransporterUtils.isOriginScopedHeaders(
                 session, repository, JdkTransporterConfigurationKeys.CONFIG_PROP_ORIGIN_SCOPED_HEADERS);
         this.redirectMode = HttpTransporterUtils.getRedirectMode(session, repository);
         this.followInsecureRedirect = HttpTransporterUtils.isFollowInsecureRedirect(session, repository);
+        // headers to drop on hops leaving the repository origin; when empty, the JDK client follows redirects itself
+        // (token headers, if any, are added to headers and to this set by #createClient: they never leave the origin)
         TreeSet<String> crossOriginExcludedHeaders = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-        // preemptively applied Authorization (see #prepare) must never leave the repository origin either
-        crossOriginExcludedHeaders.add("Authorization");
-        if (configuredHeaders != null) {
-            crossOriginExcludedHeaders.addAll(configuredHeaders.keySet());
+        if (originScopedHeaders) {
+            // preemptively applied Authorization (see #prepare) must never leave the repository origin either
+            crossOriginExcludedHeaders.add("Authorization");
+            if (configuredHeaders != null) {
+                crossOriginExcludedHeaders.addAll(configuredHeaders.keySet());
+            }
         }
         this.crossOriginExcludedHeaders = crossOriginExcludedHeaders;
 
@@ -588,7 +590,7 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
             throws Exception {
         maxConcurrentRequests.acquire();
         try {
-            if (redirectMode == RedirectMode.ANY && !originScopedHeaders && !followInsecureRedirect) {
+            if (redirectMode == RedirectMode.ANY && crossOriginExcludedHeaders.isEmpty() && !followInsecureRedirect) {
                 return client.send(request, responseBodyHandler);
             }
             // the client is configured with Redirect.NEVER: follow redirects here instead, so that configured
@@ -616,11 +618,7 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
                             + "), last redirect target: " + target);
                 }
                 current = redirectRequest(
-                        current,
-                        response.statusCode(),
-                        target,
-                        baseUri,
-                        originScopedHeaders ? crossOriginExcludedHeaders : Set.of());
+                        request, current, response.statusCode(), target, baseUri, crossOriginExcludedHeaders);
             }
         } finally {
             maxConcurrentRequests.release();
@@ -701,19 +699,26 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
     }
 
     /**
-     * Builds the next-hop request: the previous request re-targeted at the redirect target, with the origin-scoped
-     * headers (operator-configured headers and preemptively applied {@code Authorization}) removed when the target
-     * is not the repository origin (same scheme, case-insensitive host and effective port). Method rewriting
-     * mirrors {@link HttpClient.Redirect#NORMAL}.
+     * Builds the next-hop request: the previous request re-targeted at the redirect target, with the headers of the
+     * original request, except that the origin-scoped headers (operator-configured headers and token headers) and
+     * {@code Authorization} are removed when the target is not the repository origin (same scheme, case-insensitive
+     * host and effective port). Taking the headers from the original request restores them on a hop returning to the
+     * repository origin after a cross-origin one. Method rewriting mirrors {@link HttpClient.Redirect#NORMAL}.
      */
     static HttpRequest redirectRequest(
-            HttpRequest previous, int statusCode, URI target, URI baseUri, Set<String> crossOriginExcludedHeaders) {
+            HttpRequest original,
+            HttpRequest previous,
+            int statusCode,
+            URI target,
+            URI baseUri,
+            Set<String> crossOriginExcludedHeaders) {
         HttpRequest.Builder builder = HttpRequest.newBuilder().uri(target).expectContinue(previous.expectContinue());
         previous.version().ifPresent(builder::version);
         previous.timeout().ifPresent(builder::timeout);
         boolean sameOrigin = TransporterUtils.isSameOrigin(baseUri, target);
-        previous.headers().map().forEach((name, values) -> {
-            if (sameOrigin || !crossOriginExcludedHeaders.contains(name)) {
+        original.headers().map().forEach((name, values) -> {
+            // Authorization is credentials (preemptive or token): never leaves the origin, whatever the header scoping
+            if (sameOrigin || !(crossOriginExcludedHeaders.contains(name) || "Authorization".equalsIgnoreCase(name))) {
                 for (String value : values) {
                     builder.header(name, value);
                 }
@@ -785,6 +790,7 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
         return values[values.length - 1];
     }
 
+    @SuppressWarnings("checkstyle:methodlength")
     private HttpClient createClient(RepositorySystemSession session, RemoteRepository repository, boolean insecure)
             throws RuntimeException {
 
@@ -793,10 +799,11 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
         try (AuthenticationContext repoAuthContext = AuthenticationContext.forRepository(session, repository)) {
             if (repoAuthContext != null) {
                 sslContext = repoAuthContext.get(AuthenticationContext.SSL_CONTEXT, SSLContext.class);
-
+                Set<String> tokenHeaders = HttpTransporterUtils.putTokenHeaders(repoAuthContext, headers);
+                crossOriginExcludedHeaders.addAll(tokenHeaders);
                 String username = repoAuthContext.get(AuthenticationContext.USERNAME);
-                // authentication may carry no credentials at all (e.g. only SSL context)
-                if (username != null) {
+                // Authorization token wins over username and password; username may be absent (e.g. only SSL)
+                if (username != null && !tokenHeaders.contains("Authorization")) {
                     char[] password = repoAuthContext.get(AuthenticationContext.PASSWORD, char[].class);
                     serverAuthentication =
                             new PasswordAuthentication(username, password != null ? password : new char[0]);
@@ -866,7 +873,9 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
                 // that configured headers can be dropped on hops leaving the repository origin; the JDK client
                 // has no per-hop hook and re-sends all user-set headers on every hop it follows
                 .followRedirects(
-                        redirectMode != RedirectMode.ANY || originScopedHeaders || followInsecureRedirect
+                        redirectMode != RedirectMode.ANY
+                                        || !crossOriginExcludedHeaders.isEmpty()
+                                        || followInsecureRedirect
                                 ? HttpClient.Redirect.NEVER
                                 : HttpClient.Redirect.NORMAL)
                 .connectTimeout(Duration.ofMillis(connectTimeout))

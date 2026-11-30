@@ -188,6 +188,8 @@ public class HttpServer {
 
     private Charset authenticationCharset = StandardCharsets.ISO_8859_1;
 
+    private final Map<String, String> tokens = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+
     private String proxyUsername;
 
     private String proxyPassword;
@@ -408,6 +410,15 @@ public class HttpServer {
         return this;
     }
 
+    /**
+     * Requires token header {@code tokenHeader} with value {@code tokenValue} on every request; can be invoked
+     * multiple times, with different headers, to require all of them.
+     */
+    public HttpServer setTokenAuthentication(String tokenHeader, String tokenValue) {
+        tokens.put(tokenHeader, tokenValue);
+        return this;
+    }
+
     public HttpServer setProxyAuthentication(String username, String password) {
         proxyUsername = username;
         proxyPassword = password;
@@ -449,8 +460,10 @@ public class HttpServer {
                 new ConnectionClosingHandler(),
                 new ServerErrorHandler(),
                 new ProxyAuthHandler(),
+                // unauthenticated, like a CDN or SSO hop redirecting back to the repository
+                new RedirectHandler("/bounce/"),
                 new AuthHandler(),
-                new RedirectHandler(),
+                new RedirectHandler("/redirect/"),
                 new RepoHandler(),
                 new RFC9457Handler()))));
         server.start();
@@ -838,11 +851,21 @@ public class HttpServer {
         return new Gson().toJson(payload, RFC9457Payload.class);
     }
 
+    /**
+     * Redirects {@code <prefix>path?host=H} to {@code H/repo/path}; with {@code then=T} to {@code H/bounce/path?host=T}
+     * instead, which redirects (unauthenticated) to {@code T/repo/path}, for example back to the origin.
+     */
     private class RedirectHandler extends Handler.Abstract {
+        private final String prefix;
+
+        RedirectHandler(String prefix) {
+            this.prefix = prefix;
+        }
+
         @Override
         public boolean handle(Request req, Response response, Callback callback) throws Exception {
             String path = req.getHttpURI().getPath();
-            if (!path.startsWith("/redirect/")) {
+            if (!path.startsWith(prefix)) {
                 return false;
             }
             StringBuilder location = new StringBuilder(128);
@@ -860,7 +883,13 @@ public class HttpServer {
             } else {
                 location.append(Request.getServerPort(req));
             }
-            location.append("/repo").append(path.substring(9));
+            String then = parameters.getValue("then");
+            String rest = path.substring(prefix.length() - 1);
+            if (then != null) {
+                location.append("/bounce").append(rest).append("?host=").append(then);
+            } else {
+                location.append("/repo").append(rest);
+            }
             Response.sendRedirect(
                     req, response, callback, HttpServletResponse.SC_MOVED_PERMANENTLY, location.toString(), false);
             return true;
@@ -876,6 +905,12 @@ public class HttpServer {
                 Request.asInputStream(request);
             }
 
+            if (tokens.entrySet().stream()
+                    .anyMatch(t -> !t.getValue().equals(request.getHeaders().get(t.getKey())))) {
+                response.getHeaders().add(HttpHeader.WWW_AUTHENTICATE, "Bearer realm=\"Test-Realm\"");
+                response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                return true;
+            }
             if (username != null && password != null) {
                 if (checkBasicAuth(
                         request.getHeaders().get(HttpHeader.AUTHORIZATION),

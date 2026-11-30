@@ -20,6 +20,7 @@ package org.eclipse.aether.transport.jetty;
 
 import java.net.URI;
 import java.util.Arrays;
+import java.util.Map;
 
 import org.eclipse.jetty.client.HttpClient;
 import org.eclipse.jetty.client.Request;
@@ -54,7 +55,7 @@ class OriginScopedHeadersListenerTest {
     }
 
     private static OriginScopedHeadersListener listener() {
-        return new OriginScopedHeadersListener(ORIGIN, Arrays.asList("Authorization", "Private-Token"));
+        return new OriginScopedHeadersListener(ORIGIN, Arrays.asList("Authorization", "Private-Token"), Map.of());
     }
 
     private static Request newRequestWithConfiguredHeaders(String uri) {
@@ -123,8 +124,27 @@ class OriginScopedHeadersListenerTest {
     }
 
     @Test
+    void reappliesOriginHeadersForOrigin() {
+        // e.g. a same-origin redirect hop: Jetty's request copy drops Authorization
+        OriginScopedHeadersListener subject = new OriginScopedHeadersListener(
+                ORIGIN,
+                Arrays.asList("Authorization", "Private-Token"),
+                Map.of("Authorization", "Bearer s3cr3t", "Private-Token", "t0ken"));
+        Request request = httpClient.newRequest("https://repo.example.com/maven2/a-1.0.jar");
+        subject.onHeaders(request);
+        assertEquals("Bearer s3cr3t", request.getHeaders().get("Authorization"));
+        assertEquals("t0ken", request.getHeaders().get("Private-Token"));
+
+        request = httpClient.newRequest("https://cdn.example.net/pool/a-1.0.jar");
+        subject.onHeaders(request);
+        assertNull(request.getHeaders().get("Authorization"));
+        assertNull(request.getHeaders().get("Private-Token"));
+    }
+
+    @Test
     void scopedHeaderNameMatchingIsCaseInsensitive() {
-        OriginScopedHeadersListener subject = new OriginScopedHeadersListener(ORIGIN, Arrays.asList("private-token"));
+        OriginScopedHeadersListener subject =
+                new OriginScopedHeadersListener(ORIGIN, Arrays.asList("private-token"), Map.of());
         Request request = newRequestWithConfiguredHeaders("https://cdn.example.net/pool/a-1.0.jar");
         subject.onHeaders(request);
         assertNull(request.getHeaders().get("Private-Token"));
