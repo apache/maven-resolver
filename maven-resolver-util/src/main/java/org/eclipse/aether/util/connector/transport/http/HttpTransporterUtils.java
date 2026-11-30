@@ -154,9 +154,10 @@ public final class HttpTransporterUtils {
     /**
      * Tells whether given name is allowed as HTTP token header name ({@link AuthenticationContext#HTTP_TOKEN_HEADERS}):
      * it must be a valid RFC 9110 field name, and not a header managed by the HTTP clients or the connection, nor
-     * start with {@code Sec-} (silently dropped by {@code HttpURLConnection}, used by the URL transport). Usable
-     * for early validation, for example of user settings; {@link #putTokenHeaders(AuthenticationContext, Map)} applies
-     * the same rule.
+     * start with {@code Sec-} (silently dropped by {@code HttpURLConnection}, used by the URL transport) or
+     * {@code Proxy-} (silently dropped by the Java HttpClient on requests to the server, used by the JDK transport).
+     * Usable for early validation, for example of user settings; {@link #putTokenHeaders(AuthenticationContext, Map)}
+     * applies the same rule.
      *
      * @param name the header name, may be {@code null}
      * @return {@code true} if the name is allowed
@@ -166,7 +167,8 @@ public final class HttpTransporterUtils {
         return name != null
                 && TOKEN_HEADER_NAME.matcher(name).matches()
                 && !RESTRICTED_TOKEN_HEADERS.contains(name)
-                && !name.regionMatches(true, 0, "Sec-", 0, 4);
+                && !name.regionMatches(true, 0, "Sec-", 0, 4)
+                && !name.regionMatches(true, 0, "Proxy-", 0, 6);
     }
 
     /**

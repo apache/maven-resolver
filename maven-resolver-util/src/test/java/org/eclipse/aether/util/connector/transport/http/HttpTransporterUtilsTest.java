@@ -465,7 +465,8 @@ public class HttpTransporterUtilsTest {
 
     @Test
     void isValidTokenHeaderName() {
-        for (String name : Arrays.asList("Authorization", "Private-Token", "X-Api-Key", "X-Sec-Token", "Secret")) {
+        for (String name : Arrays.asList(
+                "Authorization", "Private-Token", "X-Api-Key", "X-Sec-Token", "Secret", "X-Proxy-Token", "Proxyish")) {
             assertTrue(HttpTransporterUtils.isValidTokenHeaderName(name), name);
         }
         for (String name : Arrays.asList(
@@ -479,7 +480,10 @@ public class HttpTransporterUtilsTest {
                 "Content-Transfer-Encoding",
                 "Access-Control-Request-Method",
                 "Sec-Token",
-                "sec-fetch-mode")) {
+                "sec-fetch-mode",
+                "Proxy-Token",
+                "proxy-token",
+                "PROXY-X")) {
             assertFalse(HttpTransporterUtils.isValidTokenHeaderName(name), name);
         }
     }
