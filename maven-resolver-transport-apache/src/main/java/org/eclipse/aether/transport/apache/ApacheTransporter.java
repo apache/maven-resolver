@@ -175,12 +175,54 @@ final class ApacheTransporter extends AbstractTransporter implements HttpTranspo
 
     private final AuthCache authCache;
 
-    @SuppressWarnings({"checkstyle:methodlength", "deprecation"})
-    ApacheTransporter(
+    static ApacheTransporter create(
             RemoteRepository repository,
             RepositorySystemSession session,
             ChecksumExtractor checksumExtractor,
             PathProcessor pathProcessor)
+            throws NoTransporterException {
+        AuthenticationContext repoAuthContext = null;
+        AuthenticationContext proxyAuthContext = null;
+        LocalState state = null;
+        boolean created = false;
+        try {
+            repoAuthContext = AuthenticationContext.forRepository(session, repository);
+            proxyAuthContext = AuthenticationContext.forProxy(session, repository);
+            state = new LocalState(
+                    session,
+                    repository,
+                    new ConnMgrConfig(
+                            session,
+                            repoAuthContext,
+                            HttpTransporterUtils.getHttpsSecurityMode(session, repository),
+                            HttpTransporterUtils.getHttpConnectionMaxTtlSeconds(session, repository),
+                            HttpTransporterUtils.getHttpMaxConnectionsPerRoute(session, repository)));
+            ApacheTransporter transporter = new ApacheTransporter(
+                    repository, session, checksumExtractor, pathProcessor, repoAuthContext, proxyAuthContext, state);
+            created = true;
+            return transporter;
+        } finally {
+            if (!created) {
+                // a transporter that failed to construct is never closed: clear the (possibly decrypted) secrets
+                // and release the connection manager now, whatever the failure was
+                AuthenticationContext.close(repoAuthContext);
+                AuthenticationContext.close(proxyAuthContext);
+                if (state != null) {
+                    state.close();
+                }
+            }
+        }
+    }
+
+    @SuppressWarnings({"checkstyle:methodlength", "checkstyle:parameternumber", "deprecation"})
+    private ApacheTransporter(
+            RemoteRepository repository,
+            RepositorySystemSession session,
+            ChecksumExtractor checksumExtractor,
+            PathProcessor pathProcessor,
+            AuthenticationContext repoAuthContext,
+            AuthenticationContext proxyAuthContext,
+            LocalState state)
             throws NoTransporterException {
         this.checksumExtractor = checksumExtractor;
         this.pathProcessor = pathProcessor;
@@ -195,17 +237,10 @@ final class ApacheTransporter extends AbstractTransporter implements HttpTranspo
         }
         this.proxy = toHost(repository.getProxy());
 
-        this.repoAuthContext = AuthenticationContext.forRepository(session, repository);
-        this.proxyAuthContext = AuthenticationContext.forProxy(session, repository);
+        this.repoAuthContext = repoAuthContext;
+        this.proxyAuthContext = proxyAuthContext;
 
-        String httpsSecurityMode = HttpTransporterUtils.getHttpsSecurityMode(session, repository);
-        final int connectionMaxTtlSeconds = HttpTransporterUtils.getHttpConnectionMaxTtlSeconds(session, repository);
-        final int maxConnectionsPerRoute = HttpTransporterUtils.getHttpMaxConnectionsPerRoute(session, repository);
-        this.state = new LocalState(
-                session,
-                repository,
-                new ConnMgrConfig(
-                        session, repoAuthContext, httpsSecurityMode, connectionMaxTtlSeconds, maxConnectionsPerRoute));
+        this.state = state;
 
         this.headers = HttpTransporterUtils.getHttpHeaders(session, repository);
         this.preemptiveAuth = HttpTransporterUtils.isHttpPreemptiveAuth(session, repository);
@@ -634,10 +669,12 @@ final class ApacheTransporter extends AbstractTransporter implements HttpTranspo
             client.close();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
+        } finally {
+            // clear the (possibly decrypted) secrets and release the connection manager even if the client failed
+            AuthenticationContext.close(repoAuthContext);
+            AuthenticationContext.close(proxyAuthContext);
+            state.close();
         }
-        AuthenticationContext.close(repoAuthContext);
-        AuthenticationContext.close(proxyAuthContext);
-        state.close();
     }
 
     private class EntityGetter {

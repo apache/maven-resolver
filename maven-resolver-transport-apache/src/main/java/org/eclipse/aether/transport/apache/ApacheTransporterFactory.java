@@ -77,6 +77,6 @@ public final class ApacheTransporterFactory implements HttpTransporterFactory {
             throw new NoTransporterException(repository);
         }
 
-        return new ApacheTransporter(repository, session, checksumExtractor, pathProcessor);
+        return ApacheTransporter.create(repository, session, checksumExtractor, pathProcessor);
     }
 }

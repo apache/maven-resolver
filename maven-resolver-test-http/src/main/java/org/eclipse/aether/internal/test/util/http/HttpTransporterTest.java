@@ -1199,8 +1199,11 @@ public abstract class HttpTransporterTest {
                 "secret", httpServer.getLogEntries().get(1).getRequestHeaders().get("X-Secret"));
     }
 
-    @Test
-    protected void testGet_Redirect_OriginScopedAuthenticationNotReplayed() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    protected void testGet_Redirect_OriginScopedAuthenticationNotReplayed(boolean scoped) throws Exception {
+        // credentials are authentication, not configured headers: they must stay on the origin regardless
+        session.setConfigProperty(ConfigurationProperties.HTTP_ORIGIN_SCOPED_HEADERS, scoped);
         httpServer.setAuthentication("testuser", "testpass");
         auth = new AuthenticationBuilder()
                 .addUsername("testuser")
@@ -1211,6 +1214,34 @@ public abstract class HttpTransporterTest {
         assertThrows(
                 Exception.class, () -> transporter.get(new GetTask(URI.create("redirect/file.txt?host=127.0.0.1"))));
 
+        HttpServer.LogEntry redirectTarget =
+                httpServer.getLogEntries().get(httpServer.getLogEntries().size() - 1);
+        assertTrue(redirectTarget.getPath().startsWith("/repo/file.txt"));
+        assertNull(redirectTarget.getRequestHeaders().get("Authorization"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    protected void testGet_Redirect_OriginScopedPreemptiveAuthenticationNotSent(boolean scoped) throws Exception {
+        // preemptively sent credentials must stay on the origin as well, regardless of origin scoped headers
+        session.setConfigProperty(ConfigurationProperties.HTTP_ORIGIN_SCOPED_HEADERS, scoped);
+        session.setConfigProperty(ConfigurationProperties.HTTP_PREEMPTIVE_AUTH, true);
+        httpServer.setAuthentication("testuser", "testpass");
+        auth = new AuthenticationBuilder()
+                .addUsername("testuser")
+                .addPassword("testpass")
+                .build();
+        newTransporter(httpServer.getHttpUrl());
+
+        assertThrows(
+                Exception.class, () -> transporter.get(new GetTask(URI.create("redirect/file.txt?host=127.0.0.1"))));
+
+        HttpServer.LogEntry origin = httpServer.getLogEntries().get(0);
+        assertTrue(origin.getPath().startsWith("/redirect/file.txt"));
+        if (supportsPreemptiveAuth()) {
+            assertNotNull(
+                    origin.getRequestHeaders().get("Authorization"), "preemptive auth must be sent to the origin");
+        }
         HttpServer.LogEntry redirectTarget =
                 httpServer.getLogEntries().get(httpServer.getLogEntries().size() - 1);
         assertTrue(redirectTarget.getPath().startsWith("/repo/file.txt"));

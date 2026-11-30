@@ -287,7 +287,8 @@ public class UrlTransporter extends AbstractTransporter implements HttpTransport
         if (closeConnection) {
             con.setRequestProperty("Connection", "close");
         }
-        if (currAuth != null && (!originScopedHeaders || sameOrigin)) {
+        // credentials are authentication, not configured headers: never sent outside the origin
+        if (currAuth != null && sameOrigin) {
             con.setRequestProperty(HEADER_AUTHORIZATION, basicAuthorization(currAuth));
         }
         if (currProxyAuth != null) {
@@ -330,17 +331,14 @@ public class UrlTransporter extends AbstractTransporter implements HttpTransport
                 con.disconnect();
                 throw new IOException("Unsupported redirect protocol: " + redirectUri.getScheme());
             }
-            String currentAuthority = currentUri.getAuthority();
-            String redirectAuthority = redirectUri.getAuthority();
             if (redirectMode == RedirectMode.SAME_AUTHORITY
                     && !TransporterUtils.isSameAuthority(currentUri, redirectUri)) {
                 con.disconnect();
-                throw new IOException("Refusing to follow redirect to different authority: " + redirectAuthority);
+                throw new IOException(
+                        "Refusing to follow redirect to different authority: " + redirectUri.getAuthority());
             }
-            if (originScopedHeaders && !TransporterUtils.isSameOrigin(baseUri, redirectUri)) {
-                currAuth = null;
-            } else if (currentAuthority == null || !currentAuthority.equalsIgnoreCase(redirectAuthority)) {
-                // reset auth if authority differs after redirect
+            if (!TransporterUtils.isSameOrigin(baseUri, redirectUri)) {
+                // leaving the origin: drop the credentials, regardless of origin scoped headers
                 currAuth = null;
             }
             if ("https".equalsIgnoreCase(currentUri.getScheme())
@@ -356,7 +354,8 @@ public class UrlTransporter extends AbstractTransporter implements HttpTransport
         } else if (responseCode == HttpURLConnection.HTTP_UNAUTHORIZED
                 && currAuth == null
                 && this.auth != null
-                && (!originScopedHeaders || TransporterUtils.isSameOrigin(baseUri, target.get(0)))) {
+                // credentials are authentication, not configured headers: never offered outside the origin
+                && TransporterUtils.isSameOrigin(baseUri, target.get(0))) {
             con.disconnect();
             return perform(method, target, this.auth, currProxyAuth, task);
         } else if (responseCode == HttpURLConnection.HTTP_PROXY_AUTH

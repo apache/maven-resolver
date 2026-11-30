@@ -21,9 +21,11 @@ package org.eclipse.aether.transport.apache;
 import java.io.File;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -52,6 +54,9 @@ import org.eclipse.aether.DefaultRepositoryCache;
 import org.eclipse.aether.internal.test.util.TestFileUtils;
 import org.eclipse.aether.internal.test.util.http.HttpTransporterTest;
 import org.eclipse.aether.internal.test.util.http.RecordingTransportListener;
+import org.eclipse.aether.repository.Authentication;
+import org.eclipse.aether.repository.AuthenticationContext;
+import org.eclipse.aether.repository.AuthenticationDigest;
 import org.eclipse.aether.repository.Proxy;
 import org.eclipse.aether.spi.connector.transport.GetTask;
 import org.eclipse.aether.spi.connector.transport.PeekTask;
@@ -74,7 +79,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -559,5 +566,32 @@ class ApacheTransporterTest extends HttpTransporterTest {
         newTransporter(httpServer.getHttpUrl());
         httpServer.setServerErrorsBeforeWorks(1, 504);
         transporter.peek(new PeekTask(URI.create("repo/file.txt")));
+    }
+
+    @Test
+    void testAuthenticationContextClearedWhenConstructionFails() {
+        List<char[]> secrets = new ArrayList<>();
+        auth = new AuthenticationBuilder()
+                .addCustom(new Authentication() {
+                    @Override
+                    public void fill(AuthenticationContext context, String key, Map<String, String> data) {
+                        // like SecretAuthentication: a fresh decrypted copy, only AuthenticationContext.close() clears
+                        char[] secret = "secret".toCharArray();
+                        secrets.add(secret);
+                        context.put("test.secret", secret);
+                    }
+
+                    @Override
+                    public void digest(AuthenticationDigest digest) {}
+                })
+                .build();
+        // fails after the authentication context was filled (SSL context lookup)
+        session.setConfigProperty(
+                ApacheTransporterConfigurationKeys.CONFIG_PROP_HTTP_RETRY_HANDLER_NAME, "unsupported");
+        assertThrows(IllegalArgumentException.class, () -> newTransporter(httpServer.getHttpUrl()));
+        assertFalse(secrets.isEmpty());
+        for (char[] secret : secrets) {
+            assertArrayEquals(new char[secret.length], secret);
+        }
     }
 }
