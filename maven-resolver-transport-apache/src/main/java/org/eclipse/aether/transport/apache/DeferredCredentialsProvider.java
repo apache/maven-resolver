@@ -64,7 +64,11 @@ final class DeferredCredentialsProvider implements CredentialsProvider {
                 Map.Entry<AuthScope, Factory> entry = it.next();
                 if (authScope.match(entry.getKey()) >= 0) {
                     it.remove();
-                    delegate.setCredentials(entry.getKey(), entry.getValue().newCredentials());
+                    Credentials credentials = entry.getValue().newCredentials();
+                    // factory returns null when authentication carries no username (e.g. only SSL context)
+                    if (credentials != null) {
+                        delegate.setCredentials(entry.getKey(), credentials);
+                    }
                 }
             }
             return delegate.getCredentials(authScope);
@@ -96,7 +100,8 @@ final class DeferredCredentialsProvider implements CredentialsProvider {
                 return null;
             }
             String password = authContext.get(AuthenticationContext.PASSWORD);
-            return new UsernamePasswordCredentials(username, password);
+            // HttpClient would encode a null password as "null"
+            return new UsernamePasswordCredentials(username, password != null ? password : "");
         }
     }
 
@@ -131,7 +136,8 @@ final class DeferredCredentialsProvider implements CredentialsProvider {
                 workstation = guessWorkstation();
             }
 
-            return new NTCredentials(username, password, workstation, domain);
+            // the NTLM engine fails on a null password: a missing password is an empty one, as for Basic
+            return new NTCredentials(username, password != null ? password : "", workstation, domain);
         }
 
         private static String guessDomain() {

@@ -24,6 +24,7 @@ import java.net.DatagramSocket;
 import java.net.ServerSocket;
 import java.net.URI;
 import java.nio.channels.SeekableByteChannel;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
@@ -184,6 +185,8 @@ public class HttpServer {
     private String username;
 
     private String password;
+
+    private Charset authenticationCharset = StandardCharsets.ISO_8859_1;
 
     private String proxyUsername;
 
@@ -393,6 +396,15 @@ public class HttpServer {
     public HttpServer setAuthentication(String username, String password) {
         this.username = username;
         this.password = password;
+        return this;
+    }
+
+    /**
+     * Sets the charset used to decode the Basic credentials of {@link #setAuthentication(String, String)}; defaults to
+     * ISO-8859-1. The challenge does not announce it, so clients must be configured to use the same one.
+     */
+    public HttpServer setAuthenticationCharset(Charset authenticationCharset) {
+        this.authenticationCharset = authenticationCharset;
         return this;
     }
 
@@ -865,7 +877,11 @@ public class HttpServer {
             }
 
             if (username != null && password != null) {
-                if (checkBasicAuth(request.getHeaders().get(HttpHeader.AUTHORIZATION), username, password)) {
+                if (checkBasicAuth(
+                        request.getHeaders().get(HttpHeader.AUTHORIZATION),
+                        username,
+                        password,
+                        authenticationCharset)) {
                     return false;
                 }
                 response.getHeaders().add(HttpHeader.WWW_AUTHENTICATE, "Basic realm=\"Test-Realm\"");
@@ -894,13 +910,17 @@ public class HttpServer {
     }
 
     static boolean checkBasicAuth(String credentials, String username, String password) {
+        return checkBasicAuth(credentials, username, password, StandardCharsets.ISO_8859_1);
+    }
+
+    static boolean checkBasicAuth(String credentials, String username, String password, Charset charset) {
         if (credentials != null) {
             int space = credentials.indexOf(' ');
             if (space > 0) {
                 String method = credentials.substring(0, space);
                 if ("basic".equalsIgnoreCase(method)) {
                     credentials = credentials.substring(space + 1);
-                    credentials = new String(Base64.getDecoder().decode(credentials), StandardCharsets.ISO_8859_1);
+                    credentials = new String(Base64.getDecoder().decode(credentials), charset);
                     int i = credentials.indexOf(':');
                     if (i > 0) {
                         String user = credentials.substring(0, i);

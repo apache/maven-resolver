@@ -47,6 +47,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpClient.Version;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -103,7 +104,6 @@ import org.eclipse.aether.util.connector.transport.http.HttpTransporterUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static org.eclipse.aether.spi.connector.transport.http.HttpConstants.ACCEPT_ENCODING;
 import static org.eclipse.aether.spi.connector.transport.http.HttpConstants.CACHE_CONTROL;
 import static org.eclipse.aether.spi.connector.transport.http.HttpConstants.CONTENT_LENGTH;
@@ -233,6 +233,8 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
 
     private final boolean preemptiveAuth;
 
+    private final Charset credentialsEncoding;
+
     private final boolean sendRfc9457Accept;
 
     private PasswordAuthentication serverAuthentication;
@@ -291,6 +293,7 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
                 CONFIG_PROP_MAX_CONCURRENT_REQUESTS));
 
         this.preemptiveAuth = HttpTransporterUtils.isHttpPreemptiveAuth(session, repository);
+        this.credentialsEncoding = HttpTransporterUtils.getHttpCredentialsEncoding(session, repository);
         this.preemptivePutAuth = HttpTransporterUtils.isHttpPreemptivePutAuth(session, repository);
         this.sendRfc9457Accept = HttpTransporterUtils.isHttpSendRfc9457Accept(session, repository);
 
@@ -560,20 +563,25 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
                 // https://stackoverflow.com/a/58612586
                 requestBuilder.setHeader(
                         "Authorization",
-                        getBasicAuthValue(serverAuthentication.getUserName(), serverAuthentication.getPassword()));
+                        getBasicAuthValue(
+                                serverAuthentication.getUserName(),
+                                serverAuthentication.getPassword(),
+                                credentialsEncoding));
             }
             if (proxyAuthentication != null) {
                 requestBuilder.setHeader(
                         "Proxy-Authorization",
-                        getBasicAuthValue(proxyAuthentication.getUserName(), proxyAuthentication.getPassword()));
+                        getBasicAuthValue(
+                                proxyAuthentication.getUserName(),
+                                proxyAuthentication.getPassword(),
+                                credentialsEncoding));
             }
         }
     }
 
-    static String getBasicAuthValue(String username, char[] password) {
-        // Java's HTTP client uses ISO-8859-1 for Basic auth encoding
+    static String getBasicAuthValue(String username, char[] password, Charset charset) {
         return "Basic "
-                + Base64.getEncoder().encodeToString((username + ':' + String.valueOf(password)).getBytes(ISO_8859_1));
+                + Base64.getEncoder().encodeToString((username + ':' + String.valueOf(password)).getBytes(charset));
     }
 
     private <T> HttpResponse<T> send(HttpRequest request, HttpResponse.BodyHandler<T> responseBodyHandler)
@@ -787,9 +795,13 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
                 sslContext = repoAuthContext.get(AuthenticationContext.SSL_CONTEXT, SSLContext.class);
 
                 String username = repoAuthContext.get(AuthenticationContext.USERNAME);
-                String password = repoAuthContext.get(AuthenticationContext.PASSWORD);
-                serverAuthentication = new PasswordAuthentication(username, password.toCharArray());
-                authentications.put(Authenticator.RequestorType.SERVER, serverAuthentication);
+                // authentication may carry no credentials at all (e.g. only SSL context)
+                if (username != null) {
+                    char[] password = repoAuthContext.get(AuthenticationContext.PASSWORD, char[].class);
+                    serverAuthentication =
+                            new PasswordAuthentication(username, password != null ? password : new char[0]);
+                    authentications.put(Authenticator.RequestorType.SERVER, serverAuthentication);
+                }
             }
         }
 
@@ -890,10 +902,12 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
             try (AuthenticationContext proxyAuthContext = AuthenticationContext.forProxy(session, repository)) {
                 if (proxyAuthContext != null) {
                     String username = proxyAuthContext.get(AuthenticationContext.USERNAME);
-                    String password = proxyAuthContext.get(AuthenticationContext.PASSWORD);
-
-                    proxyAuthentication = new PasswordAuthentication(username, password.toCharArray());
-                    authentications.put(Authenticator.RequestorType.PROXY, proxyAuthentication);
+                    if (username != null) {
+                        char[] password = proxyAuthContext.get(AuthenticationContext.PASSWORD, char[].class);
+                        proxyAuthentication =
+                                new PasswordAuthentication(username, password != null ? password : new char[0]);
+                        authentications.put(Authenticator.RequestorType.PROXY, proxyAuthentication);
+                    }
                 }
             }
         }

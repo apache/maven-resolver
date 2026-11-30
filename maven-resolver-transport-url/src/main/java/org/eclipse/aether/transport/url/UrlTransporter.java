@@ -124,8 +124,8 @@ public class UrlTransporter extends AbstractTransporter implements HttpTransport
             if (repoAuthContext != null) {
                 String username = repoAuthContext.get(AuthenticationContext.USERNAME);
                 String password = repoAuthContext.get(AuthenticationContext.PASSWORD);
-                if (username != null && password != null) {
-                    authString = username + ":" + password;
+                if (username != null) {
+                    authString = username + ":" + (password != null ? password : "");
                 }
             }
         }
@@ -143,8 +143,8 @@ public class UrlTransporter extends AbstractTransporter implements HttpTransport
             if (proxyAuthContext != null) {
                 String username = proxyAuthContext.get(AuthenticationContext.USERNAME);
                 String password = proxyAuthContext.get(AuthenticationContext.PASSWORD);
-                if (username != null && password != null) {
-                    proxyAuthString = username + ":" + password;
+                if (username != null) {
+                    proxyAuthString = username + ":" + (password != null ? password : "");
                 }
             }
         }

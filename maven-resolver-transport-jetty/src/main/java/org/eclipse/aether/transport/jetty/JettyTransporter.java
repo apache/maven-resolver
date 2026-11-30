@@ -25,6 +25,7 @@ import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.ByteBuffer;
+import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -66,6 +67,7 @@ import org.eclipse.aether.util.ConfigUtils;
 import org.eclipse.aether.util.connector.transport.http.HttpTransporterUtils;
 import org.eclipse.jetty.client.Authentication;
 import org.eclipse.jetty.client.BasicAuthentication;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
 import org.eclipse.jetty.client.HttpProxy;
 import org.eclipse.jetty.client.InputStreamResponseListener;
@@ -85,6 +87,7 @@ import org.eclipse.jetty.io.ClientConnector;
 import org.eclipse.jetty.io.EndPoint.SslSessionData;
 import org.eclipse.jetty.quic.quiche.client.QuicheClientQuicConfiguration;
 import org.eclipse.jetty.quic.quiche.client.QuicheTransport;
+import org.eclipse.jetty.util.Attributes;
 import org.eclipse.jetty.util.ssl.SslContextFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -571,23 +574,53 @@ final class JettyTransporter extends AbstractTransporter implements HttpTranspor
         }
     }
 
+    /**
+     * Basic authentication using the configured credential encoding, like the other transports do, instead of the
+     * charset announced by the server challenge.
+     */
+    private static final class EncodedBasicAuthentication extends BasicAuthentication {
+        private final String username;
+        private final String password;
+        private final Charset charset;
+
+        private EncodedBasicAuthentication(URI uri, String username, String password, Charset charset) {
+            super(uri, Authentication.ANY_REALM, username, password);
+            this.username = username;
+            this.password = password;
+            this.charset = charset;
+        }
+
+        @Override
+        public Result authenticate(
+                Request request, ContentResponse response, HeaderInfo headerInfo, Attributes context) {
+            return new BasicResult(getURI(), headerInfo.getHeader(), username, password, charset);
+        }
+    }
+
     @SuppressWarnings({"checkstyle:methodlength", "deprecation"})
     private HttpClient createClient() throws RuntimeException {
         BasicAuthentication.BasicResult serverAuth = null;
         BasicAuthentication.BasicResult proxyAuth = null;
         SSLContext sslContext = null;
         BasicAuthentication basicAuthentication = null;
+        Charset credentialsEncoding = HttpTransporterUtils.getHttpCredentialsEncoding(session, repository);
         try (AuthenticationContext repoAuthContext = AuthenticationContext.forRepository(session, repository)) {
             if (repoAuthContext != null) {
                 sslContext = repoAuthContext.get(AuthenticationContext.SSL_CONTEXT, SSLContext.class);
 
                 String username = repoAuthContext.get(AuthenticationContext.USERNAME);
-                String password = repoAuthContext.get(AuthenticationContext.PASSWORD);
-
-                URI uri = URI.create(repository.getUrl());
-                basicAuthentication = new BasicAuthentication(uri, Authentication.ANY_REALM, username, password);
-                if (preemptiveAuth || preemptivePutAuth) {
-                    serverAuth = new BasicAuthentication.BasicResult(uri, HttpHeader.AUTHORIZATION, username, password);
+                // authentication may carry no credentials at all (e.g. only SSL context)
+                if (username != null) {
+                    String password = repoAuthContext.get(AuthenticationContext.PASSWORD);
+                    if (password == null) {
+                        password = "";
+                    }
+                    URI uri = URI.create(repository.getUrl());
+                    basicAuthentication = new EncodedBasicAuthentication(uri, username, password, credentialsEncoding);
+                    if (preemptiveAuth || preemptivePutAuth) {
+                        serverAuth = new BasicAuthentication.BasicResult(
+                                uri, HttpHeader.AUTHORIZATION, username, password, credentialsEncoding);
+                    }
                 }
             }
         }
@@ -680,15 +713,23 @@ final class JettyTransporter extends AbstractTransporter implements HttpTranspor
             try (AuthenticationContext proxyAuthContext = AuthenticationContext.forProxy(session, repository)) {
                 if (proxyAuthContext != null) {
                     String username = proxyAuthContext.get(AuthenticationContext.USERNAME);
-                    String password = proxyAuthContext.get(AuthenticationContext.PASSWORD);
+                    if (username != null) {
+                        String password = proxyAuthContext.get(AuthenticationContext.PASSWORD);
+                        if (password == null) {
+                            password = "";
+                        }
+                        BasicAuthentication proxyAuthentication =
+                                new EncodedBasicAuthentication(proxy.getURI(), username, password, credentialsEncoding);
 
-                    BasicAuthentication proxyAuthentication =
-                            new BasicAuthentication(proxy.getURI(), Authentication.ANY_REALM, username, password);
-
-                    httpClient.getAuthenticationStore().addAuthentication(proxyAuthentication);
-                    if (preemptiveAuth || preemptivePutAuth) {
-                        proxyAuth = new BasicAuthentication.BasicResult(
-                                proxy.getURI(), HttpHeader.PROXY_AUTHORIZATION, username, password);
+                        httpClient.getAuthenticationStore().addAuthentication(proxyAuthentication);
+                        if (preemptiveAuth || preemptivePutAuth) {
+                            proxyAuth = new BasicAuthentication.BasicResult(
+                                    proxy.getURI(),
+                                    HttpHeader.PROXY_AUTHORIZATION,
+                                    username,
+                                    password,
+                                    credentialsEncoding);
+                        }
                     }
                 }
             }

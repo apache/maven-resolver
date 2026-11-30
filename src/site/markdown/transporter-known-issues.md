@@ -38,6 +38,9 @@ to use latest patch version of Java, as HttpClient is getting bugfixes regularly
   enable HTTP Basic authentication for Proxy TLS tunneling, one must set `jdk.http.auth.tunneling.disabledScheme` to 
   empty string, e.g. by adding `-Djdk.http.auth.tunneling.disabledScheme=""` JVM argument.
 * Preemptive basic authentication is only supported on Java 16 and below and on Java 24 and above, see [JDK-8326949](https://bugs.openjdk.org/browse/JDK-8326949).
+* `aether.transport.http.credentialEncoding` is only applied to preemptive basic authentication. When the server asks
+  for credentials, the Java HttpClient encodes them itself: in UTF-8 if the server challenge asks for it (`charset="UTF-8"`),
+  in ISO-8859-1 otherwise.
 * HTTP/2 GOAWAY frames incorrectly handled in Java < 17.0.17, Java 18 till Java < 21.0.8 and Java 22 till Java < 24, see [JDK-8335181](https://bugs.openjdk.org/browse/JDK-8335181).
 * HTTP/2 GOAWAY does not lead to proper connection shutdown, see [JDK-8385131](https://bugs.openjdk.org/browse/JDK-8385131).
 * HTTP/3 is only supported with [Java 26 and above](https://inside.java/2025/10/22/http3-support/).
