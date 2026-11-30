@@ -294,16 +294,16 @@ public final class PrefixesRemoteRepositoryFilterSource extends RemoteRepository
     private static final Object PREFIXES_KEY = Keys.of(PrefixesRemoteRepositoryFilterSource.class, "prefixes");
 
     @SuppressWarnings("unchecked")
-    private ConcurrentMap<RemoteRepository, CachedPrefixes> prefixes(RepositorySystemSession session) {
-        return (ConcurrentMap<RemoteRepository, CachedPrefixes>)
+    private ConcurrentMap<String, CachedPrefixes> prefixes(RepositorySystemSession session) {
+        return (ConcurrentMap<String, CachedPrefixes>)
                 session.getData().computeIfAbsent(PREFIXES_KEY, ConcurrentHashMap::new);
     }
 
     private static final Object LAYOUTS_KEY = Keys.of(PrefixesRemoteRepositoryFilterSource.class, "layouts");
 
     @SuppressWarnings("unchecked")
-    private ConcurrentMap<RemoteRepository, RepositoryLayout> layouts(RepositorySystemSession session) {
-        return (ConcurrentMap<RemoteRepository, RepositoryLayout>)
+    private ConcurrentMap<String, RepositoryLayout> layouts(RepositorySystemSession session) {
+        return (ConcurrentMap<String, RepositoryLayout>)
                 session.getData().computeIfAbsent(LAYOUTS_KEY, ConcurrentHashMap::new);
     }
 
@@ -342,8 +342,11 @@ public final class PrefixesRemoteRepositoryFilterSource extends RemoteRepository
      *
      * @return the layout instance or {@link #NOT_SUPPORTED} if layout not supported.
      */
-    private RepositoryLayout cacheLayout(RepositorySystemSession session, RemoteRepository remoteRepository) {
-        return layouts(session).computeIfAbsent(normalizeRemoteRepository(session, remoteRepository), r -> {
+    private RepositoryLayout cacheLayout(
+            RepositorySystemSession session, RemoteRepository remoteRepository, String cacheKey) {
+        // layout depends on content type as well, that is not part of repository keys
+        String layoutKey = cacheKey + " " + remoteRepository.getContentType();
+        return layouts(session).computeIfAbsent(layoutKey, r -> {
             try {
                 return repositoryLayoutProvider.newRepositoryLayout(session, remoteRepository);
             } catch (NoRepositoryLayoutException e) {
@@ -353,11 +356,8 @@ public final class PrefixesRemoteRepositoryFilterSource extends RemoteRepository
     }
 
     private CachedPrefixes cachePrefixes(
-            RepositorySystemSession session, Path basedir, RemoteRepository remoteRepository) {
-        return prefixes(session)
-                .computeIfAbsent(
-                        normalizeRemoteRepository(session, remoteRepository),
-                        r -> loadPrefixes(session, basedir, remoteRepository));
+            RepositorySystemSession session, Path basedir, RemoteRepository remoteRepository, String cacheKey) {
+        return prefixes(session).computeIfAbsent(cacheKey, r -> loadPrefixes(session, basedir, remoteRepository));
     }
 
     private static final PrefixTree DISABLED = new PrefixTree("disabled");
@@ -522,28 +522,32 @@ public final class PrefixesRemoteRepositoryFilterSource extends RemoteRepository
 
         @Override
         public Result acceptArtifact(RemoteRepository remoteRepository, Artifact artifact) {
-            RepositoryLayout repositoryLayout = cacheLayout(session, remoteRepository);
+            String cacheKey = repositoryCacheKey(session, remoteRepository);
+            RepositoryLayout repositoryLayout = cacheLayout(session, remoteRepository, cacheKey);
             if (repositoryLayout == NOT_SUPPORTED) {
                 return result(true, NAME, "Unsupported layout: " + remoteRepository);
             }
             return acceptPrefix(
                     remoteRepository,
+                    cacheKey,
                     repositoryLayout.getLocation(artifact, false).getPath());
         }
 
         @Override
         public Result acceptMetadata(RemoteRepository remoteRepository, Metadata metadata) {
-            RepositoryLayout repositoryLayout = cacheLayout(session, remoteRepository);
+            String cacheKey = repositoryCacheKey(session, remoteRepository);
+            RepositoryLayout repositoryLayout = cacheLayout(session, remoteRepository, cacheKey);
             if (repositoryLayout == NOT_SUPPORTED) {
                 return result(true, NAME, "Unsupported layout: " + remoteRepository);
             }
             return acceptPrefix(
                     remoteRepository,
+                    cacheKey,
                     repositoryLayout.getLocation(metadata, false).getPath());
         }
 
-        private Result acceptPrefix(RemoteRepository repository, String path) {
-            CachedPrefixes cachedPrefixes = cachePrefixes(session, basedir, repository);
+        private Result acceptPrefix(RemoteRepository repository, String cacheKey, String path) {
+            CachedPrefixes cachedPrefixes = cachePrefixes(session, basedir, repository, cacheKey);
             PrefixTree prefixTree = cachedPrefixes.prefixTree();
             if (prefixTree == DISABLED) {
                 return result(true, NAME, "Disabled");
