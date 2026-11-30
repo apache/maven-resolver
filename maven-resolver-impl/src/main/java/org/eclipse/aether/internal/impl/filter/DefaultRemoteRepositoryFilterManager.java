@@ -22,8 +22,10 @@ import javax.inject.Inject;
 import javax.inject.Named;
 import javax.inject.Singleton;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -84,55 +86,71 @@ public final class DefaultRemoteRepositoryFilterManager implements RemoteReposit
 
     /**
      * {@link RemoteRepositoryFilter} instance when there are participant filters present. It evaluates into result
-     * using {@link Consensus}.
+     * using {@link Consensus}. This filter runs for every artifact and every remote repository, so on the
+     * "accepted" path it allocates nothing beyond what the participants allocate.
      */
     private static class Participants implements RemoteRepositoryFilter {
-        private final Map<String, RemoteRepositoryFilter> participants;
+        private final RemoteRepositoryFilter[] participants;
 
         private Participants(Map<String, RemoteRepositoryFilter> participants) {
-            this.participants = Collections.unmodifiableMap(participants);
+            this.participants = participants.values().toArray(new RemoteRepositoryFilter[0]);
         }
 
         @Override
         public RemoteRepositoryFilter.Result acceptArtifact(RemoteRepository remoteRepository, Artifact artifact) {
-            return new Consensus(participants.entrySet().stream()
-                    .collect(Collectors.toMap(
-                            Map.Entry::getKey, e -> e.getValue().acceptArtifact(remoteRepository, artifact))));
+            List<RemoteRepositoryFilter.Result> rejected = null;
+            for (RemoteRepositoryFilter participant : participants) {
+                RemoteRepositoryFilter.Result result = participant.acceptArtifact(remoteRepository, artifact);
+                if (!result.isAccepted()) {
+                    if (rejected == null) {
+                        rejected = new ArrayList<>(participants.length);
+                    }
+                    rejected.add(result);
+                }
+            }
+            return rejected == null ? Consensus.ACCEPTED : new Consensus(rejected);
         }
 
         @Override
         public RemoteRepositoryFilter.Result acceptMetadata(RemoteRepository remoteRepository, Metadata metadata) {
-            return new Consensus(participants.entrySet().stream()
-                    .collect(Collectors.toMap(
-                            Map.Entry::getKey, e -> e.getValue().acceptMetadata(remoteRepository, metadata))));
+            List<RemoteRepositoryFilter.Result> rejected = null;
+            for (RemoteRepositoryFilter participant : participants) {
+                RemoteRepositoryFilter.Result result = participant.acceptMetadata(remoteRepository, metadata);
+                if (!result.isAccepted()) {
+                    if (rejected == null) {
+                        rejected = new ArrayList<>(participants.length);
+                    }
+                    rejected.add(result);
+                }
+            }
+            return rejected == null ? Consensus.ACCEPTED : new Consensus(rejected);
         }
     }
 
     /**
      * {@link RemoteRepositoryFilter.Result} based on "consensus". All participant have to "accept" to make this
-     * instance "accept".
+     * instance "accept". The reasoning joins the reasoning of the participants that did not accept, and it is
+     * built only when asked for.
      */
-    private static class Consensus implements RemoteRepositoryFilter.Result {
-        private final boolean accepted;
+    private static final class Consensus implements RemoteRepositoryFilter.Result {
+        private static final Consensus ACCEPTED = new Consensus(Collections.emptyList());
 
-        private final String reasoning;
+        private final List<RemoteRepositoryFilter.Result> rejected;
 
-        Consensus(Map<String, RemoteRepositoryFilter.Result> results) {
-            this.accepted = results.values().stream().allMatch(RemoteRepositoryFilter.Result::isAccepted);
-            this.reasoning = results.values().stream()
-                    .filter(r -> !r.isAccepted())
-                    .map(RemoteRepositoryFilter.Result::reasoning)
-                    .collect(Collectors.joining("; "));
+        private Consensus(List<RemoteRepositoryFilter.Result> rejected) {
+            this.rejected = rejected;
         }
 
         @Override
         public boolean isAccepted() {
-            return accepted;
+            return rejected.isEmpty();
         }
 
         @Override
         public String reasoning() {
-            return reasoning;
+            return rejected.stream()
+                    .map(RemoteRepositoryFilter.Result::reasoning)
+                    .collect(Collectors.joining("; "));
         }
     }
 }
