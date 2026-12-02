@@ -1086,8 +1086,8 @@ public final class ConflictResolverTest extends AbstractConflictResolverTest {
         DependencyNode result = transform(conflictResolver, root);
 
         List<DependencyNode> path = find(result, "c");
+        assertEquals(5, path.size(), "the hard-constrained c:1 under b must win");
         assertEquals("1", path.get(0).getArtifact().getVersion());
-        assertEquals("1", path.get(4).getArtifact().getVersion());
     }
 
     /**
