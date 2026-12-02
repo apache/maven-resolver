@@ -139,13 +139,26 @@ public final class ConflictIdSorter implements DependencyGraphTransformer {
         processRoots(sorted, roots);
 
         boolean cycle = sorted.size() < conflictIds.size();
+        Map<ConflictId, Integer> components = cycle ? stronglyConnectedComponents(conflictIds) : null;
 
         while (sorted.size() < conflictIds.size()) {
-            // cycle -> deal gracefully with nodes still having positive in-degree
+            // cycle -> deal gracefully with nodes still having positive in-degree: pick from a cycle that no other
+            // remaining id leads into, so ids below a cycle are sorted after it, i.e. after their parents have been
+            // resolved; otherwise a parent that later loses can still decide their version (maven-resolver#2325)
+            Collection<Integer> blocked = new HashSet<>();
+            for (ConflictId id : conflictIds) {
+                if (id.inDegree > 0) {
+                    for (ConflictId child : id.children) {
+                        if (child.inDegree > 0 && !components.get(id).equals(components.get(child))) {
+                            blocked.add(components.get(child));
+                        }
+                    }
+                }
+            }
 
             ConflictId nearest = null;
             for (ConflictId id : conflictIds) {
-                if (id.inDegree <= 0) {
+                if (id.inDegree <= 0 || blocked.contains(components.get(id))) {
                     continue;
                 }
                 if (nearest == null
@@ -184,6 +197,49 @@ public final class ConflictIdSorter implements DependencyGraphTransformer {
                     roots.add(child);
                 }
             }
+        }
+    }
+
+    /**
+     * Maps each conflict id to the index of its strongly connected component (<a href="https://en.wikipedia.org/wiki/Tarjan%27s_strongly_connected_components_algorithm">Tarjan</a>).
+     */
+    private static Map<ConflictId, Integer> stronglyConnectedComponents(Collection<ConflictId> conflictIds) {
+        Map<ConflictId, Integer> components = new IdentityHashMap<>(conflictIds.size());
+        Map<ConflictId, int[]> indexAndLowLink = new IdentityHashMap<>(conflictIds.size());
+        List<ConflictId> stack = new ArrayList<>();
+        for (ConflictId id : conflictIds) {
+            if (!indexAndLowLink.containsKey(id)) {
+                stronglyConnectedComponents(id, indexAndLowLink, stack, components);
+            }
+        }
+        return components;
+    }
+
+    private static void stronglyConnectedComponents(
+            ConflictId id,
+            Map<ConflictId, int[]> indexAndLowLink,
+            List<ConflictId> stack,
+            Map<ConflictId, Integer> components) {
+        int[] own = {indexAndLowLink.size(), indexAndLowLink.size()};
+        indexAndLowLink.put(id, own);
+        stack.add(id);
+        for (ConflictId child : id.children) {
+            int[] other = indexAndLowLink.get(child);
+            if (other == null) {
+                stronglyConnectedComponents(child, indexAndLowLink, stack, components);
+                own[1] = Math.min(own[1], indexAndLowLink.get(child)[1]);
+            } else if (!components.containsKey(child)) {
+                // child is still on the stack: same component
+                own[1] = Math.min(own[1], other[0]);
+            }
+        }
+        if (own[1] == own[0]) {
+            int component = own[0];
+            ConflictId member;
+            do {
+                member = stack.remove(stack.size() - 1);
+                components.put(member, component);
+            } while (member != id);
         }
     }
 

@@ -1087,7 +1087,22 @@ public final class ConflictResolverTest extends AbstractConflictResolverTest {
 
         List<DependencyNode> path = find(result, "c");
         assertEquals(5, path.size(), "the hard-constrained c:1 under b must win");
-        assertEquals("1", path.get(path.size() - 1).getArtifact().getVersion());
+        assertEquals("1", path.get(4).getArtifact().getVersion());
+    }
+
+    /**
+     * A hard version range below a losing cycle member must not decide the version: a:1 loses to a:2, so the range
+     * [1,1] of c:1 below it goes away with it, and the direct dependency c:2 must stay. See maven-resolver#2325.
+     */
+    @ParameterizedTest
+    @MethodSource("conflictResolverSource")
+    void hardVersionConstraintInsideCycleDeeper(ConflictResolver conflictResolver) throws Exception {
+        DependencyNode root = parseResource("issue-2325-w-cycle-consequence.txt");
+        DependencyNode result = transform(conflictResolver, root);
+
+        List<DependencyNode> path = find(result, "c");
+        assertEquals(2, path.size(), "the direct dependency c:2 must win");
+        assertEquals("2", path.get(0).getArtifact().getVersion());
     }
 
     private static List<DependencyNode> mutableList(DependencyNode... nodes) {
