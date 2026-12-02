@@ -1,0 +1,14 @@
+# issue-2325 consequence, causes following bug:
+# test:c:2 is a direct dependency, but is eliminated due c:1 range
+# the bug causes that resulting graph will have no c at all.
+
+test:root:1
++- test:q:1
+|  \- test:a:2
++- test:p:1
+|  \- test:a:1
+|     \- test:b:1 (b)
+|        +- test:a:1
+|        |  \- ^b
+|        \- test:c:1[1]
+\- test:c:2
