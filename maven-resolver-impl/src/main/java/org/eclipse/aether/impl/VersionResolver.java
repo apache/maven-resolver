@@ -20,16 +20,47 @@ package org.eclipse.aether.impl;
 
 import org.eclipse.aether.RepositorySystem;
 import org.eclipse.aether.RepositorySystemSession;
+import org.eclipse.aether.artifact.Artifact;
 import org.eclipse.aether.resolution.VersionRequest;
 import org.eclipse.aether.resolution.VersionResolutionException;
 import org.eclipse.aether.resolution.VersionResult;
 
+import static java.util.Objects.requireNonNull;
+
 /**
- * Evaluates artifact meta/pseudo versions.
+ * Evaluates artifact meta/pseudo versions. Resolver does not implement this component: the integrating application,
+ * such as Maven, provides it.
  *
  * @provisional This type is provisional and can be changed, moved or removed without prior notice.
  */
 public interface VersionResolver {
+
+    /**
+     * Tells whether the version of the artifact is a meta version, that is a version that
+     * {@link #resolveVersion(RepositorySystemSession, VersionRequest)} turns into a concrete version, possibly by
+     * reading metadata from the remote repositories. A version range is not a meta version: version ranges are
+     * expanded by {@link VersionRangeResolver}.
+     * <p>
+     * The caller may skip {@link #resolveVersion(RepositorySystemSession, VersionRequest)} when this method returns
+     * {@code false}, so an implementation must return {@code false} only for a version that
+     * {@link #resolveVersion(RepositorySystemSession, VersionRequest)} returns unchanged, with no repository and
+     * without reading any repository. Returning {@code true} is always safe; it only costs performance. An
+     * implementation that supports other meta versions must override this method. Blank versions are not meta
+     * versions; callers must handle them on their own.
+     * <p>
+     * The default implementation follows the Maven conventions: unresolved {@code SNAPSHOT} versions and the two
+     * meta versions {@code RELEASE} and {@code LATEST} are reported as meta versions.
+     *
+     * @param artifact The artifact, must not be {@code null}.
+     * @return {@code true} if the version of the artifact may need resolution, {@code false} if
+     *         {@link #resolveVersion(RepositorySystemSession, VersionRequest)} returns it unchanged.
+     * @since 2.0.27
+     */
+    default boolean isMetaVersioned(Artifact artifact) {
+        requireNonNull(artifact);
+        String version = artifact.getVersion();
+        return version.endsWith("SNAPSHOT") || "RELEASE".equals(version) || "LATEST".equals(version);
+    }
 
     /**
      * Resolves an artifact's meta version (if any) to a concrete version. For example, resolves "1.0-SNAPSHOT" to
