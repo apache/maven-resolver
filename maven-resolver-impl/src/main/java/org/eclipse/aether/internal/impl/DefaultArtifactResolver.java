@@ -271,6 +271,19 @@ public class DefaultArtifactResolver implements ArtifactResolver {
                         continue;
                     }
 
+                    // filtering is per artifact and per remote repository: consult it only when the artifact is not
+                    // already available locally from a repository the filter accepts; a blank version takes the
+                    // regular path below, which reports it; snapshots also take the regular path: the probe handles
+                    // neither snapshot policies nor snapshot normalization
+                    if (filter != null
+                            && !artifact.getVersion().trim().isEmpty()
+                            && !artifact.isSnapshot()
+                            && !versionResolver.isMetaVersioned(artifact)
+                            && resolveLocallyBeforeFiltering(
+                                    session, trace, request, result, artifact, lrm, workspace, filter)) {
+                        continue;
+                    }
+
                     List<RemoteRepository> remoteRepositories = request.getRepositories();
                     List<RemoteRepository> filteredRemoteRepositories = new ArrayList<>(remoteRepositories);
                     if (filter != null) {
@@ -524,6 +537,62 @@ public class DefaultArtifactResolver implements ArtifactResolver {
             }
         }
         return false;
+    }
+
+    /**
+     * Resolves a non-snapshot artifact whose version is not a meta version (see
+     * {@link VersionResolver#isMetaVersioned(Artifact)}) from the workspace or the local repository without
+     * consulting the remote repository filter for every remote repository of the request. Only the repository that
+     * the local copy was cached from is checked against the filter and against its release policy. A copy with no
+     * such repository is used only from the location of locally installed artifacts: in a split local repository an
+     * untracked copy in the directory of a remote repository may come from a repository that the filter rejects.
+     * <p>
+     * The outcome is the same as with filtering first, except that no {@link ArtifactFilteredOutException} is
+     * recorded in {@code result} for the remote repositories that the filter rejects, and that the version resolver
+     * is not called.
+     *
+     * @return {@code true} when the artifact is resolved; {@code false} otherwise, and {@code result} is then
+     *         unchanged
+     */
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    private boolean resolveLocallyBeforeFiltering(
+            RepositorySystemSession session,
+            RequestTrace trace,
+            ArtifactRequest request,
+            ArtifactResult result,
+            Artifact artifact,
+            LocalRepositoryManager lrm,
+            WorkspaceReader workspace,
+            RemoteRepositoryFilter filter) {
+        if (workspace != null) {
+            Path path = workspace.findArtifactPath(artifact);
+            if (path != null) {
+                artifact = artifact.setPath(path);
+                result.setArtifact(artifact);
+                result.setRepository(workspace.getRepository());
+                artifactResolved(session, trace, artifact, result.getRepository(), null);
+                return true;
+            }
+        }
+        LocalArtifactResult local = lrm.find(
+                session, new LocalArtifactRequest(artifact, request.getRepositories(), request.getRequestContext()));
+        if (!local.isAvailable()) {
+            return false;
+        }
+        RemoteRepository source = local.getRepository();
+        boolean accepted = source == null
+                ? lrm.getAbsolutePathForLocalArtifact(artifact).equals(local.getPath())
+                : source.getPolicy(false).isEnabled()
+                        && filter.acceptArtifact(source, artifact).isAccepted();
+        if (!accepted) {
+            return false;
+        }
+        result.setLocalArtifactResult(local);
+        result.setRepository(source != null ? source : lrm.getRepository());
+        artifact = artifact.setPath(local.getPath());
+        result.setArtifact(artifact);
+        artifactResolved(session, trace, artifact, result.getRepository(), null);
+        return true;
     }
 
     private Path getPath(RepositorySystemSession session, Artifact artifact, Path path)

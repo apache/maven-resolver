@@ -77,6 +77,7 @@ import org.eclipse.aether.spi.io.PathProcessorSupport;
 import org.eclipse.aether.transfer.ArtifactFilteredOutException;
 import org.eclipse.aether.transfer.ArtifactNotFoundException;
 import org.eclipse.aether.transfer.ArtifactTransferException;
+import org.eclipse.aether.util.repository.RepositoryIdHelper;
 import org.eclipse.aether.util.repository.SimpleResolutionErrorPolicy;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -532,9 +533,124 @@ public class DefaultArtifactResolverTest {
         } catch (ArtifactResolutionException e) {
             assertTrue(e.getResults().get(0).getExceptions().stream()
                     .noneMatch(ArtifactFilteredOutException.class::isInstance));
-            assertEquals(1, localRequests.size());
-            assertTrue(localRequests.get(0).getRepositories().isEmpty());
+            // a local miss costs a lookup with all repositories, then one with the filtered repositories
+            assertEquals(2, localRequests.size());
+            assertTrue(localRequests.get(1).getRepositories().isEmpty());
         }
+    }
+
+    /**
+     * A local repository manager that reports the file of an artifact as cached from the repository with
+     * {@code repositoryId}: available only when the request has that repository.
+     */
+    private static TestLocalRepositoryManager cachedFrom(String repositoryId) {
+        return new TestLocalRepositoryManager() {
+            @Override
+            public LocalArtifactResult find(RepositorySystemSession session, LocalArtifactRequest request) {
+                LocalArtifactResult result = super.find(session, request);
+                RemoteRepository source = request.getRepositories().stream()
+                        .filter(r -> r.getId().equals(repositoryId))
+                        .findFirst()
+                        .orElse(null);
+                return result.setAvailable(result.getPath() != null && source != null)
+                        .setRepository(source);
+            }
+        };
+    }
+
+    @Test
+    void testResolveLocalArtifactFromAcceptedRepositoryRecordsNoFilteredOutRepositories()
+            throws IOException, ArtifactResolutionException {
+        remoteRepositoryFilterSources.put("filter1", Filters.neverAcceptFrom("other"));
+        TestLocalRepositoryManager cachedLrm = cachedFrom("id");
+        session.setLocalRepositoryManager(cachedLrm);
+        writeString(cachedLrm.getAbsolutePathForLocalArtifact(artifact), "cached");
+        // connector.setExpectGet( artifact ); // should not see it
+
+        ArtifactRequest request = new ArtifactRequest(artifact, null, "");
+        request.addRepository(new RemoteRepository.Builder("id", "default", "file:///").build());
+        request.addRepository(new RemoteRepository.Builder("other", "default", "file:///").build());
+
+        ArtifactResult result = resolver.resolveArtifact(session, request);
+
+        assertTrue(result.getExceptions().isEmpty());
+        assertNotNull(result.getArtifact().getPath());
+        assertEquals("id", result.getRepository().getId());
+        connector.assertSeenExpected();
+    }
+
+    @Test
+    void testResolveLocalArtifactFromRejectedRepositoryIsNotUsed() throws IOException {
+        remoteRepositoryFilterSources.put("filter1", Filters.neverAcceptFrom("id"));
+        TestLocalRepositoryManager cachedLrm = cachedFrom("id");
+        session.setLocalRepositoryManager(cachedLrm);
+        writeString(cachedLrm.getAbsolutePathForLocalArtifact(artifact), "cached");
+
+        ArtifactRequest request = new ArtifactRequest(artifact, null, "project");
+        request.addRepository(new RemoteRepository.Builder("id", "default", "file:///").build());
+
+        ArtifactResolutionException e =
+                assertThrows(ArtifactResolutionException.class, () -> resolver.resolveArtifact(session, request));
+        ArtifactResult result = e.getResults().get(0);
+        assertNull(result.getArtifact());
+        assertTrue(result.getExceptions().stream().anyMatch(ArtifactFilteredOutException.class::isInstance));
+        connector.assertSeenExpected();
+    }
+
+    @Test
+    void testResolveUntrackedCopyInRejectedRepositoryDirectoryOfSplitLocalRepositoryIsNotUsed()
+            throws IOException, ArtifactResolutionException {
+        remoteRepositoryFilterSources.put("filter1", Filters.neverAcceptFrom("rejected"));
+        session.setConfigProperty(LocalPathPrefixComposerFactorySupport.CONFIG_PROP_SPLIT, "true");
+        session.setConfigProperty(LocalPathPrefixComposerFactorySupport.CONFIG_PROP_SPLIT_REMOTE_REPOSITORY, "true");
+        EnhancedLocalRepositoryManager splitLrm = new EnhancedLocalRepositoryManager(
+                tempDir.resolve("split"),
+                new DefaultLocalPathComposer(),
+                RepositoryIdHelper::simpleRepositoryKey,
+                "_remote.repositories",
+                true,
+                new TrackingFileManagerSupplier().get(),
+                new DefaultLocalPathPrefixComposerFactory(new DefaultRepositoryKeyFunctionFactory())
+                        .createComposer(session));
+        session.setLocalRepositoryManager(splitLrm);
+        RemoteRepository accepted = new RemoteRepository.Builder("accepted", "default", "file:///").build();
+        RemoteRepository rejected = new RemoteRepository.Builder("rejected", "default", "file:///").build();
+        // a copy that the rejected repository served, without its tracking file
+        writeString(splitLrm.getAbsolutePathForRemoteArtifact(artifact, rejected, ""), "rejected");
+        connector.setExpectGet(artifact);
+
+        ArtifactRequest request = new ArtifactRequest(artifact, null, "");
+        request.addRepository(accepted);
+        request.addRepository(rejected);
+        ArtifactResult result = resolver.resolveArtifact(session, request);
+
+        assertEquals("accepted", result.getRepository().getId());
+        assertEquals(
+                splitLrm.getAbsolutePathForRemoteArtifact(artifact, accepted, ""),
+                result.getArtifact().getPath());
+        connector.assertSeenExpected();
+    }
+
+    @Test
+    void testResolveLocalTimestampedSnapshotWithFilterIsNormalized() throws IOException, ArtifactResolutionException {
+        remoteRepositoryFilterSources.put("filter1", Filters.neverAcceptFrom("other"));
+        TestLocalRepositoryManager cachedLrm = cachedFrom("id");
+        session.setLocalRepositoryManager(cachedLrm);
+        Artifact snapshot = new DefaultArtifact("gid", "aid", "", "ext", "1.0-20260101.120000-1");
+        Path timestamped = cachedLrm.getAbsolutePathForLocalArtifact(snapshot);
+        writeString(timestamped, "cached");
+
+        ArtifactRequest request = new ArtifactRequest(snapshot, null, "");
+        request.addRepository(new RemoteRepository.Builder("id", "default", "file:///").build());
+        ArtifactResult result = resolver.resolveArtifact(session, request);
+
+        // snapshots take the regular path, which applies snapshot normalization
+        Path normalized = timestamped.resolveSibling(
+                timestamped.getFileName().toString().replace(snapshot.getVersion(), snapshot.getBaseVersion()));
+        assertEquals(normalized, result.getArtifact().getPath());
+        assertTrue(Files.isRegularFile(normalized));
+        assertEquals("id", result.getRepository().getId());
+        connector.assertSeenExpected();
     }
 
     @Test
