@@ -105,6 +105,10 @@
     <version.slf4j>2.0.20</version.slf4j>
     <version.testcontainers>2.0.5</version.testcontainers>
     <version.bouncycastle>1.87</version.bouncycastle>
+    <versions.junit5>5.14.5</versions.junit5>
+
+    <surefire.version>3.6.1</surefire.version>
+    <version.maven-enforcer-plugin>3.7.0</version.maven-enforcer-plugin>
 
     <!-- Used by Jetty Transport (client) and Test HTTP (server), 12.1 introduced support for different compressions (https://github.com/jetty/jetty.project/issues/8769) -->
     <version.jetty>12.1.15</version.jetty>
