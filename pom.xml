@@ -111,16 +111,16 @@
     <version.maven-enforcer-plugin>3.7.0</version.maven-enforcer-plugin>
 
     <!-- Used by Jetty Transport (client) and Test HTTP (server), 12.1 introduced support for different compressions (https://github.com/jetty/jetty.project/issues/8769) -->
-    <version.jetty>12.1.15</version.jetty>
+    <version.jetty>12.1.16</version.jetty>
 
     <version.jmh>1.37</version.jmh>
 
     <!-- used by supplier and demo only; not in resolver itself -->
     <maven3Version>3.10.2</maven3Version>
     <maven4Version>4.0.0-rc-7</maven4Version>
-    <plexusUtils3Version>3.6.4</plexusUtils3Version>
-    <plexusUtils4Version>4.2.0</plexusUtils4Version>
-    <plexusXml4Version>4.2.1</plexusXml4Version>
+    <plexusUtils3Version>3.7.0</plexusUtils3Version>
+    <plexusUtils4Version>4.3.0</plexusUtils4Version>
+    <plexusXml4Version>4.2.2</plexusXml4Version>
 
     <!-- Build -->
     <minimalMavenBuildVersion>[3.8.8,)</minimalMavenBuildVersion>
