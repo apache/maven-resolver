@@ -183,7 +183,7 @@ import org.eclipse.aether.version.VersionScheme;
  * @deprecated Use the Maven 4 standalone API in the {@code org.apache.maven.impl.standalone} package of the
  * {@code org.apache.maven:maven-impl} module instead.
  */
-@Deprecated(since = "2.0.27")
+@Deprecated(since = "2.0.28")
 @SuppressWarnings("deprecation")
 public class RepositorySystemSupplier implements Supplier<RepositorySystem> {
     private final AtomicBoolean closed = new AtomicBoolean(false);

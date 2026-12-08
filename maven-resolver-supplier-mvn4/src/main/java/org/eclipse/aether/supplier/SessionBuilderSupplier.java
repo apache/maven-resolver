@@ -69,7 +69,7 @@ import static java.util.Objects.requireNonNull;
  * @deprecated Use the Maven 4 standalone API in the {@code org.apache.maven.impl.standalone} package of the
  * {@code org.apache.maven:maven-impl} module instead.
  */
-@Deprecated(since = "2.0.27")
+@Deprecated(since = "2.0.28")
 public class SessionBuilderSupplier {
     protected final RepositorySystem repositorySystem;
     protected final InternalScopeManager scopeManager;
