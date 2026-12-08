@@ -31,9 +31,9 @@ import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -173,6 +173,11 @@ final class ApacheTransporter extends AbstractTransporter implements HttpTranspo
     private final Charset credentialsCharset;
     private final HttpRequestSigner requestSigner;
 
+    /**
+     * The headers the signer covers besides its own: token headers and configured {@code x-amz-*} headers.
+     */
+    private final Map<String, String> signedHeaders;
+
     private final boolean supportWebDav;
 
     private final boolean sendRfc9457Accept;
@@ -187,11 +192,14 @@ final class ApacheTransporter extends AbstractTransporter implements HttpTranspo
             throws NoTransporterException {
         AuthenticationContext repoAuthContext = null;
         AuthenticationContext proxyAuthContext = null;
+        HttpRequestSigner requestSigner = null;
         LocalState state = null;
         boolean created = false;
         try {
             repoAuthContext = AuthenticationContext.forRepository(session, repository);
             proxyAuthContext = AuthenticationContext.forProxy(session, repository);
+            // with a request signer the repository credentials are signing keys, not HTTP authentication
+            requestSigner = HttpTransporterUtils.getHttpRequestSigner(session, repository, repoAuthContext);
             state = new LocalState(
                     session,
                     repository,
@@ -202,7 +210,14 @@ final class ApacheTransporter extends AbstractTransporter implements HttpTranspo
                             HttpTransporterUtils.getHttpConnectionMaxTtlSeconds(session, repository),
                             HttpTransporterUtils.getHttpMaxConnectionsPerRoute(session, repository)));
             ApacheTransporter transporter = new ApacheTransporter(
-                    repository, session, checksumExtractor, pathProcessor, repoAuthContext, proxyAuthContext, state);
+                    repository,
+                    session,
+                    checksumExtractor,
+                    pathProcessor,
+                    repoAuthContext,
+                    proxyAuthContext,
+                    requestSigner,
+                    state);
             created = true;
             return transporter;
         } finally {
@@ -211,6 +226,9 @@ final class ApacheTransporter extends AbstractTransporter implements HttpTranspo
                 // and release the connection manager now, whatever the failure was
                 AuthenticationContext.close(repoAuthContext);
                 AuthenticationContext.close(proxyAuthContext);
+                if (requestSigner != null) {
+                    requestSigner.close();
+                }
                 if (state != null) {
                     state.close();
                 }
@@ -226,6 +244,7 @@ final class ApacheTransporter extends AbstractTransporter implements HttpTranspo
             PathProcessor pathProcessor,
             AuthenticationContext repoAuthContext,
             AuthenticationContext proxyAuthContext,
+            HttpRequestSigner requestSigner,
             LocalState state)
             throws NoTransporterException {
         this.checksumExtractor = checksumExtractor;
@@ -243,8 +262,7 @@ final class ApacheTransporter extends AbstractTransporter implements HttpTranspo
 
         this.repoAuthContext = repoAuthContext;
         this.proxyAuthContext = proxyAuthContext;
-        // with a request signer the repository credentials are signing keys, not HTTP authentication
-        this.requestSigner = HttpTransporterUtils.getHttpRequestSigner(session, repository);
+        this.requestSigner = requestSigner;
         if (requestSigner != null && "http".equalsIgnoreCase(repository.getProtocol())) {
             LOGGER.warn(
                     "Signing requests to repository {} over plain HTTP: the signature cannot leak the secret key, but"
@@ -259,6 +277,7 @@ final class ApacheTransporter extends AbstractTransporter implements HttpTranspo
         // fails construction, and create() then clears the auth contexts and closes the state
         Set<String> tokenHeaders = HttpTransporterUtils.putTokenHeaders(repoAuthContext, headers);
         this.headers = headers;
+        this.signedHeaders = HttpTransporterUtils.getSignedHeaders(requestSigner, tokenHeaders, headers, repository);
 
         this.preemptiveAuth = HttpTransporterUtils.isHttpPreemptiveAuth(session, repository);
         this.preemptivePutAuth = HttpTransporterUtils.isHttpPreemptivePutAuth(session, repository);
@@ -358,13 +377,22 @@ final class ApacheTransporter extends AbstractTransporter implements HttpTranspo
                 .setProxy(proxy);
         boolean originScopedHeaders = HttpTransporterUtils.isOriginScopedHeaders(
                 session, repository, ApacheTransporterConfigurationKeys.CONFIG_PROP_ORIGIN_SCOPED_HEADERS);
-        if (originScopedHeaders || !tokenHeaders.isEmpty()) {
+        // a signer's headers are credentials too: they never leave the repository origin, and the signer needs
+        // to know whether a request goes there
+        final OriginScopedHeadersInterceptor originScope;
+        if (originScopedHeaders || !tokenHeaders.isEmpty() || requestSigner != null) {
             // Configured headers are per-repository data and frequently carry credentials; scope them to the
             // repository origin so a cross-origin redirect hop does not replay them to the redirect target.
             // Challenge-based credentials are host-scoped by the credentials provider already.
             // Token headers are authentication, so they are scoped to the origin even if configured headers are not.
-            builder.addInterceptorLast(new OriginScopedHeadersInterceptor(
-                    server, originScopedHeaders ? this.headers.keySet() : tokenHeaders));
+            Set<Object> scopedHeaderNames = new HashSet<>(originScopedHeaders ? this.headers.keySet() : tokenHeaders);
+            if (requestSigner != null) {
+                scopedHeaderNames.addAll(requestSigner.signedHeaderNames());
+            }
+            originScope = new OriginScopedHeadersInterceptor(server, scopedHeaderNames);
+            builder.addInterceptorLast(originScope);
+        } else {
+            originScope = null;
         }
         final boolean useSystemProperties = ConfigUtils.getBoolean(
                 session,
@@ -391,7 +419,9 @@ final class ApacheTransporter extends AbstractTransporter implements HttpTranspo
                     context.setAttribute(
                             CONTEXT_ATTRIBUTE_NAME_SSL_SESSION, ((ManagedHttpClientConnection) conn).getSSLSession());
                 }
-                if (requestSigner != null) {
+                if (requestSigner != null
+                        && !"CONNECT".equalsIgnoreCase(request.getRequestLine().getMethod())
+                        && originScope.isOrigin(context)) {
                     signRequest(request, context);
                 }
                 return super.execute(request, conn, context);
@@ -641,19 +671,13 @@ final class ApacheTransporter extends AbstractTransporter implements HttpTranspo
     }
 
     /**
-     * Signs the request as it is about to go on the wire: after the protocol interceptors set the {@code Host}
-     * header and after any redirect was resolved, so the signature covers the request actually sent. A hop to
-     * another origin is sent without the signature headers, as it is sent without the repository's other
-     * credentials.
+     * Signs the request as it is about to go on the wire, and only when it goes to the repository origin: after the
+     * protocol interceptors set the {@code Host} header and removed the origin-scoped headers, and after any
+     * redirect was resolved, so the signature covers the request actually sent. A hop to another origin is sent
+     * without the signature headers, as it is sent without the repository's other credentials.
      */
     private void signRequest(HttpRequest request, HttpContext context) {
-        for (String name : requestSigner.signedHeaderNames()) {
-            request.removeHeaders(name);
-        }
         HttpHost target = (HttpHost) context.getAttribute(HttpCoreContext.HTTP_TARGET_HOST);
-        if (target == null || !isSameOrigin(target, server)) {
-            return;
-        }
         Header host = request.getFirstHeader(HttpHeaders.HOST);
         String authority = host != null ? host.getValue() : target.toHostString();
         String requestUri = request.getRequestLine().getUri();
@@ -661,14 +685,8 @@ final class ApacheTransporter extends AbstractTransporter implements HttpTranspo
                 ? URI.create(target.getSchemeName() + "://" + authority + requestUri)
                 : URI.create(requestUri);
         requestSigner
-                .sign(request.getRequestLine().getMethod(), uri, Collections.emptyMap())
+                .sign(request.getRequestLine().getMethod(), uri, signedHeaders)
                 .forEach(request::setHeader);
-    }
-
-    private static boolean isSameOrigin(HttpHost a, HttpHost b) {
-        return a.getSchemeName().equalsIgnoreCase(b.getSchemeName())
-                && a.getHostName().equalsIgnoreCase(b.getHostName())
-                && effectivePort(a) == effectivePort(b);
     }
 
     private boolean isPayloadPresent(HttpUriRequest request) {
