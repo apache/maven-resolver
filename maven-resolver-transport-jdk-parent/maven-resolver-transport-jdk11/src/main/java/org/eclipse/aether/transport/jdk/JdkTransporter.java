@@ -587,9 +587,10 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
 
     private void prepare(HttpRequest.Builder requestBuilder) {
         HttpRequest built = requestBuilder.build();
-        // with a signer there is no server authentication to apply, but proxy authentication still is
-        if (preemptiveAuth || (preemptivePutAuth && built.method().equals("PUT"))) {
-            if (serverAuthentication != null) {
+        boolean preemptive =
+                preemptiveAuth || (preemptivePutAuth && built.method().equals("PUT"));
+        if (preemptive || (requestSigner != null && proxyAuthentication != null)) {
+            if (preemptive && serverAuthentication != null) {
                 // https://stackoverflow.com/a/58612586
                 requestBuilder.setHeader(
                         "Authorization",
@@ -607,10 +608,30 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
                                 credentialsEncoding));
             }
         }
-        if (requestSigner != null) {
-            // sign last: all other headers are set by now
-            requestSigner.sign(built.method(), built.uri(), signedHeaders).forEach(requestBuilder::setHeader);
+    }
+
+    /**
+     * Signs the request, replacing any signature it carries, when it goes to the repository origin; a request to
+     * another origin is sent as is, without the signature headers that {@link #crossOriginExcludedHeaders} removed.
+     */
+    private HttpRequest sign(HttpRequest request) {
+        if (!TransporterUtils.isSameOrigin(baseUri, request.uri())) {
+            return request;
         }
+        HttpRequest.Builder builder =
+                HttpRequest.newBuilder().uri(request.uri()).expectContinue(request.expectContinue());
+        request.version().ifPresent(builder::version);
+        request.timeout().ifPresent(builder::timeout);
+        request.headers().map().forEach((name, values) -> {
+            if (!requestSigner.signedHeaderNames().contains(name)) {
+                for (String value : values) {
+                    builder.header(name, value);
+                }
+            }
+        });
+        builder.method(request.method(), request.bodyPublisher().orElse(HttpRequest.BodyPublishers.noBody()));
+        requestSigner.sign(request.method(), request.uri(), signedHeaders).forEach(builder::setHeader);
+        return builder.build();
     }
 
     static String getBasicAuthValue(String username, char[] password, Charset charset) {
@@ -649,14 +670,8 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
                     throw new IOException("Too many redirects for " + request.uri() + " (max " + MAX_REDIRECTS
                             + "), last redirect target: " + target);
                 }
-                HttpRequest.Builder next = redirectRequestBuilder(
+                current = redirectRequest(
                         request, current, response.statusCode(), target, baseUri, crossOriginExcludedHeaders);
-                if (requestSigner != null && TransporterUtils.isSameOrigin(baseUri, target)) {
-                    // the hop carries the signature headers of the first request: replace them with ones for this hop
-                    HttpRequest hop = next.build();
-                    requestSigner.sign(hop.method(), target, signedHeaders).forEach(next::setHeader);
-                }
-                current = next.build();
             }
         } finally {
             maxConcurrentRequests.release();
@@ -750,21 +765,6 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
             URI target,
             URI baseUri,
             Set<String> crossOriginExcludedHeaders) {
-        return redirectRequestBuilder(original, previous, statusCode, target, baseUri, crossOriginExcludedHeaders)
-                .build();
-    }
-
-    /**
-     * Same as {@link #redirectRequest}, but returns the builder, so that the caller can still set headers, such as
-     * a signature for the hop.
-     */
-    static HttpRequest.Builder redirectRequestBuilder(
-            HttpRequest original,
-            HttpRequest previous,
-            int statusCode,
-            URI target,
-            URI baseUri,
-            Set<String> crossOriginExcludedHeaders) {
         HttpRequest.Builder builder = HttpRequest.newBuilder().uri(target).expectContinue(previous.expectContinue());
         previous.version().ifPresent(builder::version);
         previous.timeout().ifPresent(builder::timeout);
@@ -785,7 +785,7 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
         } else {
             builder.method(method, previous.bodyPublisher().orElse(HttpRequest.BodyPublishers.noBody()));
         }
-        return builder;
+        return builder.build();
     }
 
     @Override
@@ -987,7 +987,10 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
             }
         }
 
-        if (!authentications.isEmpty()) {
+        // with a request signer there is no authenticator: the client drops user-set Authorization and
+        // Proxy-Authorization headers whenever it has one, which would drop the signature; the proxy credentials are
+        // then always sent preemptively (see #prepare)
+        if (!authentications.isEmpty() && requestSigner == null) {
             boolean unscopedAuthentication = ConfigUtils.getBoolean(
                     session,
                     DEFAULT_UNSCOPED_AUTHENTICATION,
@@ -1007,6 +1010,11 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
         }
 
         configureRetryHandler(session, repository, builder);
+        if (requestSigner != null) {
+            // a backend interceptor runs below the retry interceptors, so every attempt and every redirect hop to
+            // the repository origin is signed afresh: a retry must not replay x-amz-date and the signature
+            builder.backendInterceptor(Methanol.Interceptor.create(this::sign));
+        }
 
         return builder.build();
     }
