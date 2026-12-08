@@ -25,6 +25,8 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.apache.http.HttpHost;
+import org.apache.http.message.BasicHttpRequest;
 import org.eclipse.aether.ConfigurationProperties;
 import org.eclipse.aether.DefaultRepositorySystemSession;
 import org.eclipse.aether.repository.RemoteRepository;
@@ -91,5 +93,35 @@ class ApacheTransporterSignerTest {
         transporter.close();
 
         assertEquals(1, signer.closed.get());
+    }
+
+    @Test
+    void explicitDefaultPortIsSignedAsSent() {
+        HttpHost target = new HttpHost("example.com", 443, "https");
+        BasicHttpRequest request = new BasicHttpRequest("GET", "/bucket/key");
+        // what HttpClient 4 sends for a repository URL with an explicit default port
+        request.setHeader("Host", "example.com:443");
+
+        URI uri = ApacheTransporter.signingUri(request, target);
+
+        assertEquals(URI.create("https://example.com/bucket/key"), uri);
+        assertEquals("example.com", request.getFirstHeader("Host").getValue());
+    }
+
+    @Test
+    void otherPortsAreKept() {
+        HttpHost target = new HttpHost("example.com", 8443, "https");
+        BasicHttpRequest request = new BasicHttpRequest("GET", "/bucket/key");
+        request.setHeader("Host", "example.com:8443");
+
+        URI uri = ApacheTransporter.signingUri(request, target);
+
+        assertEquals(URI.create("https://example.com:8443/bucket/key"), uri);
+        assertEquals("example.com:8443", request.getFirstHeader("Host").getValue());
+        // 80 is not the default of https
+        HttpHost odd = new HttpHost("example.com", 80, "https");
+        BasicHttpRequest oddRequest = new BasicHttpRequest("GET", "/k");
+        oddRequest.setHeader("Host", "example.com:80");
+        assertEquals(URI.create("https://example.com:80/k"), ApacheTransporter.signingUri(oddRequest, odd));
     }
 }

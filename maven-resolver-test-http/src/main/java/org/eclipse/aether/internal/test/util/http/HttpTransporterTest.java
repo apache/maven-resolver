@@ -1633,6 +1633,64 @@ public abstract class HttpTransporterTest {
     }
 
     @Test
+    protected void testSigner_RetriedRequestIsSignedAgain() throws Exception {
+        assumeTrue(supportsRequestSigner());
+        configureSigner();
+        session.setConfigProperty(ConfigurationProperties.HTTP_RETRY_HANDLER_COUNT, 1);
+        // x-amz-date has a resolution of one second: wait for longer than that between the attempts
+        session.setConfigProperty(ConfigurationProperties.HTTP_RETRY_HANDLER_INTERVAL, 1100);
+        session.setConfigProperty(ConfigurationProperties.HTTP_RETRY_HANDLER_INTERVAL_MAX, 1100);
+        auth = signingKeysAndToken();
+        newTransporter(httpServer.getHttpUrl());
+        httpServer.setServerErrorsBeforeWorks(1, 503);
+
+        GetTask task = new GetTask(URI.create("repo/file.txt"));
+        transporter.get(task);
+
+        assertEquals("test", task.getDataString());
+        assertEquals(2, httpServer.getLogEntries().size());
+        HttpServer.LogEntry first = httpServer.getLogEntries().get(0);
+        HttpServer.LogEntry retry = httpServer.getLogEntries().get(1);
+        assertSigned(first);
+        assertSigned(retry);
+        assertNotEquals(
+                first.getRequestHeaders().get("x-amz-date"),
+                retry.getRequestHeaders().get("x-amz-date"),
+                "a retry must not replay the date of the first attempt");
+        assertNotEquals(
+                first.getRequestHeaders().get("Authorization"),
+                retry.getRequestHeaders().get("Authorization"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    protected void testSigner_ThroughProxyWithProxyAuthentication(boolean preemptive) throws Exception {
+        assumeTrue(supportsRequestSigner());
+        configureSigner();
+        session.setConfigProperty(ConfigurationProperties.HTTP_PREEMPTIVE_AUTH, preemptive);
+        httpServer.setProxyAuthentication("testuser", "testpass");
+        Authentication proxyAuth = new AuthenticationBuilder()
+                .addUsername("testuser")
+                .addPassword("testpass")
+                .build();
+        proxy = new Proxy(Proxy.TYPE_HTTP, httpServer.getHost(), httpServer.getHttpPort(), proxyAuth);
+        auth = signingKeysAndToken();
+        newTransporter("http://bad.localhost:1/");
+
+        GetTask task = new GetTask(URI.create("repo/file.txt"));
+        transporter.get(task);
+
+        assertEquals("test", task.getDataString());
+        HttpServer.LogEntry entry =
+                httpServer.getLogEntries().get(httpServer.getLogEntries().size() - 1);
+        assertSigned(entry);
+        assertNotNull(entry.getRequestHeaders().get("Proxy-Authorization"));
+        assertTrue(entry.getRequestHeaders().get("Proxy-Authorization").startsWith("Basic "));
+        // the Basic credentials of the proxy are not the repository's, and the signature is not Basic
+        assertTrue(entry.getRequestHeaders().get("Authorization").contains("SignedHeaders=host;"));
+    }
+
+    @Test
     protected void testGet_AuthenticatedWithCredentialEncoding() throws Exception {
         testGetWithCredentialEncoding(false);
     }
