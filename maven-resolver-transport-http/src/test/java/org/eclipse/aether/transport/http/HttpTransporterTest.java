@@ -694,6 +694,38 @@ public class HttpTransporterTest {
     }
 
     @Test
+    public void testRedirectToOtherPortOfSameHost() throws Exception {
+        httpServer.setAuthentication("testuser", "testpass");
+        httpServer.addSslConnector();
+        auth = new AuthenticationBuilder()
+                .addUsername("testuser")
+                .addPassword("testpass")
+                .build();
+        newTransporter(httpServer.getHttpUrl());
+        try {
+            transporter.peek(new PeekTask(URI.create("redirect/file.txt?scheme=https")));
+            fail("Expected error");
+        } catch (HttpResponseException e) {
+            assertEquals(401, e.getStatusCode());
+        }
+        assertTrue(httpServer.getLogEntries().stream().anyMatch(entry -> entry.path.startsWith("/repo/")));
+        assertTrue(httpServer.getLogEntries().stream()
+                .filter(entry -> entry.path.startsWith("/repo/"))
+                .noneMatch(entry -> entry.headers.get("Authorization") != null));
+    }
+
+    @Test
+    public void testRedirectToSamePort() throws Exception {
+        httpServer.setAuthentication("testuser", "testpass");
+        auth = new AuthenticationBuilder()
+                .addUsername("testuser")
+                .addPassword("testpass")
+                .build();
+        newTransporter(httpServer.getHttpUrl());
+        transporter.peek(new PeekTask(URI.create("redirect/file.txt")));
+    }
+
+    @Test
     public void testGetToMemory() throws Exception {
         RecordingTransportListener listener = new RecordingTransportListener();
         GetTask task = new GetTask(URI.create("repo/file.txt")).setListener(listener);
