@@ -697,15 +697,29 @@ final class ApacheTransporter extends AbstractTransporter implements HttpTranspo
      */
     private void signRequest(HttpRequest request, HttpContext context) {
         HttpHost target = (HttpHost) context.getAttribute(HttpCoreContext.HTTP_TARGET_HOST);
-        Header host = request.getFirstHeader(HttpHeaders.HOST);
-        String authority = host != null ? host.getValue() : target.toHostString();
-        String requestUri = request.getRequestLine().getUri();
-        URI uri = requestUri.startsWith("/")
-                ? URI.create(target.getSchemeName() + "://" + authority + requestUri)
-                : URI.create(requestUri);
+        URI uri = signingUri(request, target);
         requestSigner
                 .sign(request.getRequestLine().getMethod(), uri, signedHeaders)
                 .forEach(request::setHeader);
+    }
+
+    /**
+     * The URI to sign for the request, with the {@code Host} header the request is sent with: HttpClient 4 keeps an
+     * explicit default port ({@code :443}, {@code :80}) in it, which signers leave out as the other clients do, so
+     * the header is set to the form without it and the signed host is the one the server receives.
+     */
+    static URI signingUri(HttpRequest request, HttpHost target) {
+        Header host = request.getFirstHeader(HttpHeaders.HOST);
+        String authority = host != null ? host.getValue() : target.toHostString();
+        String defaultPort = ":" + ("https".equalsIgnoreCase(target.getSchemeName()) ? 443 : 80);
+        if (authority.endsWith(defaultPort)) {
+            authority = authority.substring(0, authority.length() - defaultPort.length());
+            request.setHeader(HttpHeaders.HOST, authority);
+        }
+        String requestUri = request.getRequestLine().getUri();
+        return requestUri.startsWith("/")
+                ? URI.create(target.getSchemeName() + "://" + authority + requestUri)
+                : URI.create(requestUri);
     }
 
     private boolean isPayloadPresent(HttpUriRequest request) {
@@ -769,11 +783,14 @@ final class ApacheTransporter extends AbstractTransporter implements HttpTranspo
             throw new UncheckedIOException(e);
         } finally {
             // clear the (possibly decrypted) secrets and release the connection manager even if the client failed
-            AuthenticationContext.close(repoAuthContext);
-            AuthenticationContext.close(proxyAuthContext);
-            state.close();
-            if (requestSigner != null) {
-                requestSigner.close();
+            try {
+                AuthenticationContext.close(repoAuthContext);
+                AuthenticationContext.close(proxyAuthContext);
+                state.close();
+            } finally {
+                if (requestSigner != null) {
+                    requestSigner.close();
+                }
             }
         }
     }
