@@ -190,6 +190,25 @@ final class ApacheTransporter extends AbstractTransporter implements HttpTranspo
             ChecksumExtractor checksumExtractor,
             PathProcessor pathProcessor)
             throws NoTransporterException {
+        return create(
+                repository,
+                session,
+                checksumExtractor,
+                pathProcessor,
+                authContext -> HttpTransporterUtils.getHttpRequestSigner(session, repository, authContext));
+    }
+
+    /**
+     * Creates the transporter with the request signer made by the given function from the repository authentication
+     * context; a seam for tests.
+     */
+    static ApacheTransporter create(
+            RemoteRepository repository,
+            RepositorySystemSession session,
+            ChecksumExtractor checksumExtractor,
+            PathProcessor pathProcessor,
+            Function<AuthenticationContext, HttpRequestSigner> signerFactory)
+            throws NoTransporterException {
         AuthenticationContext repoAuthContext = null;
         AuthenticationContext proxyAuthContext = null;
         HttpRequestSigner requestSigner = null;
@@ -199,7 +218,7 @@ final class ApacheTransporter extends AbstractTransporter implements HttpTranspo
             repoAuthContext = AuthenticationContext.forRepository(session, repository);
             proxyAuthContext = AuthenticationContext.forProxy(session, repository);
             // with a request signer the repository credentials are signing keys, not HTTP authentication
-            requestSigner = HttpTransporterUtils.getHttpRequestSigner(session, repository, repoAuthContext);
+            requestSigner = signerFactory.apply(repoAuthContext);
             state = new LocalState(
                     session,
                     repository,
