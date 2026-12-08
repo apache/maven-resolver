@@ -18,6 +18,10 @@
  */
 package org.eclipse.aether.util.connector.transport.http;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 import org.eclipse.aether.ConfigurationProperties;
 import org.eclipse.aether.DefaultRepositorySystemSession;
 import org.eclipse.aether.repository.RemoteRepository;
@@ -56,7 +60,10 @@ class HttpTransporterUtilsRequestSignerTest {
         HttpRequestSigner signer = HttpTransporterUtils.getHttpRequestSigner(
                 session(ConfigurationProperties.HTTP_REQUEST_SIGNER_AWS_SIGV4), repository);
         assertInstanceOf(AwsSigV4RequestSigner.class, signer);
-        String authorization = signer.sign("GET", java.net.URI.create("https://s3.example/bucket/prefix/a"))
+        String authorization = signer.sign(
+                        "GET",
+                        java.net.URI.create("https://s3.example/bucket/prefix/a"),
+                        java.util.Collections.emptyMap())
                 .get("Authorization");
         assertTrue(authorization.startsWith("AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/"), authorization);
     }
@@ -69,7 +76,10 @@ class HttpTransporterUtilsRequestSignerTest {
                 ConfigurationProperties.HTTP_REQUEST_SIGNER_AWS_SIGV4);
         session.setConfigProperty(ConfigurationProperties.HTTP_AWS_REGION + "." + repository.getId(), "eu-central-1");
         String authorization = HttpTransporterUtils.getHttpRequestSigner(session, repository)
-                .sign("GET", java.net.URI.create("https://s3.example/bucket/prefix/a"))
+                .sign(
+                        "GET",
+                        java.net.URI.create("https://s3.example/bucket/prefix/a"),
+                        java.util.Collections.emptyMap())
                 .get("Authorization");
         assertTrue(authorization.contains("/eu-central-1/s3/aws4_request"), authorization);
     }
@@ -104,5 +114,76 @@ class HttpTransporterUtilsRequestSignerTest {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> HttpTransporterUtils.getHttpRequestSigner(session("hmac-sha1"), repository));
+    }
+
+    private static final HttpRequestSigner SIGNER = HttpTransporterUtils.getHttpRequestSigner(
+            session(ConfigurationProperties.HTTP_REQUEST_SIGNER_AWS_SIGV4),
+            new RemoteRepository.Builder("s3", "default", "https://s3.example/bucket/")
+                    .setAuthentication(new AuthenticationBuilder()
+                            .addUsername("AKIDEXAMPLE")
+                            .addPassword("secret")
+                            .build())
+                    .build());
+
+    @Test
+    void signedHeadersAreTokenHeadersAndConfiguredAmzHeaders() {
+        Map<String, String> headers = new LinkedHashMap<>();
+        headers.put("Private-Token", "t0ken");
+        headers.put("X-Amz-Meta-Team", "infra");
+        headers.put("User-Agent", "unsigned");
+        Map<String, String> signed = HttpTransporterUtils.getSignedHeaders(
+                SIGNER, Collections.singleton("Private-Token"), headers, repository);
+        assertEquals(2, signed.size());
+        assertEquals("t0ken", signed.get("private-token"), "case-insensitive");
+        assertEquals("infra", signed.get("x-amz-meta-team"));
+        assertThrows(UnsupportedOperationException.class, () -> signed.put("a", "b"));
+    }
+
+    @Test
+    void noSignerNoSignedHeaders() {
+        assertTrue(HttpTransporterUtils.getSignedHeaders(
+                        null,
+                        Collections.singleton("Private-Token"),
+                        Collections.singletonMap("Private-Token", "t"),
+                        repository)
+                .isEmpty());
+    }
+
+    @Test
+    void headersTheSignerOwnsAreRejectedAsTokenOrConfiguredHeaders() {
+        for (String name : new String[] {"Authorization", "authorization", "X-Amz-Date", "x-amz-content-sha256"}) {
+            IllegalArgumentException asToken = assertThrows(
+                    IllegalArgumentException.class,
+                    () -> HttpTransporterUtils.getSignedHeaders(
+                            SIGNER,
+                            Collections.singleton(name),
+                            Collections.singletonMap(name, "secret-value"),
+                            repository));
+            assertTrue(asToken.getMessage().contains("s3"), asToken.getMessage());
+            assertTrue(asToken.getMessage().contains(name), asToken.getMessage());
+            assertTrue(asToken.getMessage().contains("AwsSigV4RequestSigner"), asToken.getMessage());
+            assertFalse(asToken.getMessage().contains("secret-value"), asToken.getMessage());
+
+            IllegalArgumentException asConfigured = assertThrows(
+                    IllegalArgumentException.class,
+                    () -> HttpTransporterUtils.getSignedHeaders(
+                            SIGNER,
+                            Collections.emptySet(),
+                            Collections.singletonMap(name, "secret-value"),
+                            repository));
+            assertFalse(asConfigured.getMessage().contains("secret-value"), asConfigured.getMessage());
+        }
+    }
+
+    @Test
+    void sharedAuthenticationContextIsNotClosed() {
+        try (org.eclipse.aether.repository.AuthenticationContext context =
+                org.eclipse.aether.repository.AuthenticationContext.forRepository(
+                        session(ConfigurationProperties.HTTP_REQUEST_SIGNER_AWS_SIGV4), repository)) {
+            HttpRequestSigner signer = HttpTransporterUtils.getHttpRequestSigner(
+                    session(ConfigurationProperties.HTTP_REQUEST_SIGNER_AWS_SIGV4), repository, context);
+            assertInstanceOf(AwsSigV4RequestSigner.class, signer);
+            assertEquals("AKIDEXAMPLE", context.get(org.eclipse.aether.repository.AuthenticationContext.USERNAME));
+        }
     }
 }

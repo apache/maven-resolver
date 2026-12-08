@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 
 import org.eclipse.aether.ConfigurationProperties;
 import org.eclipse.aether.DefaultRepositorySystemSession;
@@ -69,7 +70,7 @@ class AwsSigV4JdkTransporterIT {
         connection.setFixedLengthStreamingMode(0);
         new AwsSigV4RequestSigner(
                         CONTAINER.getUserName(), CONTAINER.getPassword().toCharArray(), null, REGION, "s3")
-                .sign("PUT", bucketUri)
+                .sign("PUT", bucketUri, Map.of())
                 .forEach(connection::setRequestProperty);
         connection.getOutputStream().close();
         assertEquals(200, connection.getResponseCode(), "bucket creation");

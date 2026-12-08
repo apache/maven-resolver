@@ -35,6 +35,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -47,7 +48,7 @@ import static java.util.Objects.requireNonNull;
  * Signature Version 4</a>, as S3 and S3-compatible object stores expect it. The payload is declared as
  * {@code UNSIGNED-PAYLOAD}, which S3 accepts and which keeps the transports from reading uploads twice; the
  * signed headers are {@code host}, {@code x-amz-date}, {@code x-amz-content-sha256} and, with a session token,
- * {@code x-amz-security-token}. Each path segment is percent-decoded and then encoded exactly once, which is what
+ * {@code x-amz-security-token}, plus the headers the transport passes to {@link #sign(String, URI, Map)}. Each path segment is percent-decoded and then encoded exactly once, which is what
  * S3 requires, and the path is not normalized. The query string is signed as sent, sorted but not decoded and
  * re-encoded, so this signer is meant for S3 and S3-compatible stores, not for services that double-encode the
  * path.
@@ -137,9 +138,10 @@ public final class AwsSigV4RequestSigner implements HttpRequestSigner {
     }
 
     @Override
-    public Map<String, String> sign(String method, URI uri) {
+    public Map<String, String> sign(String method, URI uri, Map<String, String> headers) {
         requireNonNull(method, "method");
         requireNonNull(uri, "uri");
+        requireNonNull(headers, "headers");
         String amzDate = AMZ_DATE_FORMAT.format(clock.instant());
         String dateStamp = amzDate.substring(0, 8);
 
@@ -151,13 +153,23 @@ public final class AwsSigV4RequestSigner implements HttpRequestSigner {
         if (sessionToken != null) {
             signedHeaders.put(HEADER_AMZ_SECURITY_TOKEN, sessionToken);
         }
+        for (Map.Entry<String, String> header : headers.entrySet()) {
+            String name = header.getKey().trim().toLowerCase(Locale.ROOT);
+            if (name.equals(HEADER_HOST) || SIGNED_HEADER_NAMES.contains(name)) {
+                // never include the value: it may be a secret
+                throw new IllegalArgumentException("Header " + header.getKey() + " is set by the signer");
+            }
+            if (signedHeaders.put(name, header.getValue()) != null) {
+                throw new IllegalArgumentException("Header " + name + " given twice");
+            }
+        }
         StringBuilder canonicalHeaders = new StringBuilder();
         StringBuilder signedHeaderNames = new StringBuilder();
         for (Map.Entry<String, String> header : signedHeaders.entrySet()) {
             canonicalHeaders
                     .append(header.getKey())
                     .append(':')
-                    .append(header.getValue().trim())
+                    .append(canonicalValue(header.getValue()))
                     .append('\n');
             if (signedHeaderNames.length() > 0) {
                 signedHeaderNames.append(';');
@@ -165,7 +177,7 @@ public final class AwsSigV4RequestSigner implements HttpRequestSigner {
             signedHeaderNames.append(header.getKey());
         }
 
-        String canonicalRequest = method.toUpperCase(java.util.Locale.ENGLISH)
+        String canonicalRequest = method.toUpperCase(Locale.ENGLISH)
                 + '\n'
                 + canonicalPath(uri)
                 + '\n'
@@ -251,6 +263,13 @@ public final class AwsSigV4RequestSigner implements HttpRequestSigner {
             start = slash + 1;
         }
         return canonical.toString();
+    }
+
+    /**
+     * A canonical header value is trimmed, with each run of whitespace inside it collapsed to one space.
+     */
+    private static String canonicalValue(String value) {
+        return value.trim().replaceAll("\\s+", " ");
     }
 
     private static String decode(String segment) {

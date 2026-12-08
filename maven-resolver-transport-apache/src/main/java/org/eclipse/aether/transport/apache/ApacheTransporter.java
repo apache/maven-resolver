@@ -31,6 +31,7 @@ import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -659,7 +660,9 @@ final class ApacheTransporter extends AbstractTransporter implements HttpTranspo
         URI uri = requestUri.startsWith("/")
                 ? URI.create(target.getSchemeName() + "://" + authority + requestUri)
                 : URI.create(requestUri);
-        requestSigner.sign(request.getRequestLine().getMethod(), uri).forEach(request::setHeader);
+        requestSigner
+                .sign(request.getRequestLine().getMethod(), uri, Collections.emptyMap())
+                .forEach(request::setHeader);
     }
 
     private static boolean isSameOrigin(HttpHost a, HttpHost b) {

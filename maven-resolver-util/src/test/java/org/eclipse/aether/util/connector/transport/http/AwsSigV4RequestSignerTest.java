@@ -22,6 +22,8 @@ import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 
@@ -57,13 +59,46 @@ class AwsSigV4RequestSignerTest {
 
     @Test
     void rootOfDefaultPortHost() {
-        Map<String, String> headers =
-                signer("us-east-1", null).sign("GET", URI.create("https://example.amazonaws.com/"));
+        Map<String, String> headers = signer("us-east-1", null)
+                .sign("GET", URI.create("https://example.amazonaws.com/"), Collections.emptyMap());
         assertSignature(
                 headers,
                 "host;x-amz-content-sha256;x-amz-date",
                 "f8815cdb11f23ac0476d526ba474c2f76561dcc4405465cd093a230e86a592d6");
         assertFalse(headers.containsKey("x-amz-security-token"));
+    }
+
+    /**
+     * The signature was computed with an independent implementation of the specification (it reproduces the vector
+     * of {@link #rootOfDefaultPortHost()}); the values are trimmed and their inner whitespace collapsed, and the
+     * names are lower-cased and sorted.
+     */
+    @Test
+    void passedHeadersAreSigned() {
+        Map<String, String> passed = new LinkedHashMap<>();
+        passed.put("X-Amz-Meta-Team", "infra");
+        passed.put(" Private-Token ", "  abc \t def ");
+        Map<String, String> headers =
+                signer("us-east-1", null).sign("GET", URI.create("https://example.amazonaws.com/bucket/key"), passed);
+        assertSignature(
+                headers,
+                "host;private-token;x-amz-content-sha256;x-amz-date;x-amz-meta-team",
+                "51ae070660fe588c674fc8e7df468931471b5108e24f7e850f14f6bac2b08db6");
+        assertFalse(headers.containsKey("Private-Token"), "passed headers are not returned");
+    }
+
+    @Test
+    void headersTheSignerSetsAreRejectedWithoutTheirValue() {
+        AwsSigV4RequestSigner signer = signer("us-east-1", null);
+        URI uri = URI.create("https://s3.example/bucket/key");
+        for (String name :
+                new String[] {"Authorization", "x-amz-date", "X-AMZ-CONTENT-SHA256", "X-Amz-Security-Token", "Host"}) {
+            IllegalArgumentException e = assertThrows(
+                    IllegalArgumentException.class,
+                    () -> signer.sign("GET", uri, Collections.singletonMap(name, "secret-value")));
+            assertTrue(e.getMessage().contains(name), e.getMessage());
+            assertFalse(e.getMessage().contains("secret-value"), e.getMessage());
+        }
     }
 
     @Test
@@ -72,7 +107,8 @@ class AwsSigV4RequestSignerTest {
                 .sign(
                         "GET",
                         URI.create(
-                                "http://localhost:9000/maven/repo/org/apache/maven/maven-core/4.0.0/maven-core-4.0.0.pom"));
+                                "http://localhost:9000/maven/repo/org/apache/maven/maven-core/4.0.0/maven-core-4.0.0.pom"),
+                        Collections.emptyMap());
         assertSignature(
                 headers,
                 "host;x-amz-content-sha256;x-amz-date",
@@ -82,7 +118,10 @@ class AwsSigV4RequestSignerTest {
     @Test
     void encodedPathIsSignedAsSent() {
         Map<String, String> headers = signer("eu-west-1", null)
-                .sign("HEAD", URI.create("https://s3.eu-west-1.amazonaws.com/bucket/dir/file%20name%2Bplus.txt"));
+                .sign(
+                        "HEAD",
+                        URI.create("https://s3.eu-west-1.amazonaws.com/bucket/dir/file%20name%2Bplus.txt"),
+                        Collections.emptyMap());
         assertSignature(
                 headers,
                 "host;x-amz-content-sha256;x-amz-date",
@@ -95,7 +134,10 @@ class AwsSigV4RequestSignerTest {
         // the Apache client sends '+' literally, others send %2B, and lower-case hex is legal: S3 treats them all as
         // the same path, so the signature must be the one of the canonical form
         String canonical = signer("eu-west-1", null)
-                .sign("HEAD", URI.create("https://s3.eu-west-1.amazonaws.com/bucket/dir/file%20name%2Bplus.txt"))
+                .sign(
+                        "HEAD",
+                        URI.create("https://s3.eu-west-1.amazonaws.com/bucket/dir/file%20name%2Bplus.txt"),
+                        Collections.emptyMap())
                 .get("Authorization");
         for (String variant : new String[] {
             "https://s3.eu-west-1.amazonaws.com/bucket/dir/file%20name+plus.txt",
@@ -103,7 +145,9 @@ class AwsSigV4RequestSignerTest {
         }) {
             assertEquals(
                     canonical,
-                    signer("eu-west-1", null).sign("HEAD", URI.create(variant)).get("Authorization"),
+                    signer("eu-west-1", null)
+                            .sign("HEAD", URI.create(variant), Collections.emptyMap())
+                            .get("Authorization"),
                     variant);
         }
         assertEquals(
@@ -115,8 +159,8 @@ class AwsSigV4RequestSignerTest {
 
     @Test
     void putOnNonDefaultHttpsPort() {
-        Map<String, String> headers =
-                signer("us-east-1", null).sign("PUT", URI.create("https://host.example:8443/bucket/prefix/a.jar"));
+        Map<String, String> headers = signer("us-east-1", null)
+                .sign("PUT", URI.create("https://host.example:8443/bucket/prefix/a.jar"), Collections.emptyMap());
         assertSignature(
                 headers,
                 "host;x-amz-content-sha256;x-amz-date",
@@ -126,7 +170,7 @@ class AwsSigV4RequestSignerTest {
     @Test
     void sessionTokenIsSentAndSigned() {
         Map<String, String> headers = signer("us-east-1", "AQoDYXdzEJr...EXAMPLETOKEN")
-                .sign("GET", URI.create("https://example.amazonaws.com/bucket/key"));
+                .sign("GET", URI.create("https://example.amazonaws.com/bucket/key"), Collections.emptyMap());
         assertEquals("AQoDYXdzEJr...EXAMPLETOKEN", headers.get("x-amz-security-token"));
         assertSignature(
                 headers,
@@ -153,7 +197,9 @@ class AwsSigV4RequestSignerTest {
     void closedSignerRefusesToSign() {
         AwsSigV4RequestSigner signer = signer("us-east-1", null);
         signer.close();
-        assertThrows(IllegalStateException.class, () -> signer.sign("GET", URI.create("https://s3.example/a")));
+        assertThrows(
+                IllegalStateException.class,
+                () -> signer.sign("GET", URI.create("https://s3.example/a"), Collections.emptyMap()));
     }
 
     /**
@@ -163,7 +209,7 @@ class AwsSigV4RequestSignerTest {
     @Test
     void closeDuringSignNeverYieldsAWrongSignature() throws Exception {
         URI uri = URI.create("https://s3.example/bucket/a");
-        Map<String, String> expected = signer("us-east-1", null).sign("GET", uri);
+        Map<String, String> expected = signer("us-east-1", null).sign("GET", uri, Collections.emptyMap());
         for (int i = 0; i < 500; i++) {
             AwsSigV4RequestSigner signer = signer("us-east-1", null);
             CountDownLatch go = new CountDownLatch(1);
@@ -178,7 +224,7 @@ class AwsSigV4RequestSignerTest {
             closer.start();
             go.countDown();
             try {
-                assertEquals(expected, signer.sign("GET", uri));
+                assertEquals(expected, signer.sign("GET", uri, Collections.emptyMap()));
             } catch (IllegalStateException closedFirst) {
                 // refusing after close is the correct outcome
             }

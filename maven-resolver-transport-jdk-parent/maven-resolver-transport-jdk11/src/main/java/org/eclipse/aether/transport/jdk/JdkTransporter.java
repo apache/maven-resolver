@@ -575,7 +575,7 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
         HttpRequest built = requestBuilder.build();
         if (requestSigner != null) {
             // all other headers are set by now; the signature covers the request as built
-            requestSigner.sign(built.method(), built.uri()).forEach(requestBuilder::setHeader);
+            requestSigner.sign(built.method(), built.uri(), Map.of()).forEach(requestBuilder::setHeader);
         }
         if (requestSigner == null
                 && (preemptiveAuth || (preemptivePutAuth && built.method().equals("PUT")))) {
@@ -740,7 +740,7 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
         });
         builder.method(request.method(), request.bodyPublisher().orElse(HttpRequest.BodyPublishers.noBody()));
         if (TransporterUtils.isSameOrigin(baseUri, request.uri())) {
-            requestSigner.sign(request.method(), request.uri()).forEach(builder::setHeader);
+            requestSigner.sign(request.method(), request.uri(), Map.of()).forEach(builder::setHeader);
         }
         return builder.build();
     }

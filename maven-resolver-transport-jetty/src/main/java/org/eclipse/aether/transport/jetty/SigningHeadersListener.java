@@ -19,6 +19,7 @@
 package org.eclipse.aether.transport.jetty;
 
 import java.net.URI;
+import java.util.Map;
 
 import org.eclipse.aether.util.connector.transport.TransporterUtils;
 import org.eclipse.aether.util.connector.transport.http.HttpRequestSigner;
@@ -49,7 +50,7 @@ final class SigningHeadersListener implements Request.HeadersListener {
         URI target = request.getURI();
         if (target != null && TransporterUtils.isSameOrigin(origin, target)) {
             requestSigner
-                    .sign(request.getMethod(), target)
+                    .sign(request.getMethod(), target, Map.of())
                     .forEach((name, value) -> request.headers(headers -> headers.put(name, value)));
         }
     }
