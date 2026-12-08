@@ -383,7 +383,7 @@ public final class HttpTransporterUtils {
      * @throws IllegalStateException if signing is configured but no credentials can be found, or the repository
      *     authentication has only one of username and password
      * @throws IllegalArgumentException if an unknown signer is configured
-     * @since 2.0.27
+     * @since 2.0.28
      */
     public static HttpRequestSigner getHttpRequestSigner(RepositorySystemSession session, RemoteRepository repository) {
         String signer = ConfigUtils.getString(

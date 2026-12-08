@@ -52,7 +52,7 @@ import static java.util.Objects.requireNonNull;
  * re-encoded, so this signer is meant for S3 and S3-compatible stores, not for services that double-encode the
  * path.
  *
- * @since 2.0.27
+ * @since 2.0.28
  */
 public final class AwsSigV4RequestSigner implements HttpRequestSigner {
     /**
