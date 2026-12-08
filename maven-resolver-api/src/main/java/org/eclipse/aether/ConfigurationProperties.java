@@ -456,6 +456,14 @@ public final class ConfigurationProperties {
      * repository's username and password are not sent as HTTP authentication: for AWS SigV4 they are the access
      * key and the secret key, and when the repository has no authentication the {@code AWS_ACCESS_KEY_ID},
      * {@code AWS_SECRET_ACCESS_KEY} and {@code AWS_SESSION_TOKEN} environment variables are used instead.
+     * <p>
+     * The signature is computed last and covers the {@code Host} header, the headers the signer sets
+     * ({@code x-amz-date}, {@code x-amz-content-sha256}, {@code x-amz-security-token}), the token headers
+     * and the configured headers whose name starts with {@code x-amz-}; other configured headers are sent but not
+     * signed. A token header or a configured header the signer sets itself, such as {@code Authorization},
+     * {@code x-amz-date} or {@code x-amz-content-sha256}, is refused when the transport is created. The signature
+     * and the token headers are sent only to the repository origin, never to the target of a redirect to another
+     * host, and each hop to the repository origin is signed again.
      *
      * @since 2.0.28
      * @configurationSource {@link RepositorySystemSession#getConfigProperties()}

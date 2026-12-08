@@ -60,5 +60,11 @@ repository username and password are the access key and the secret key; without 
 the `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN` environment variables are used.
 The region comes from `aether.connector.http.aws.region`, then `AWS_REGION` or `AWS_DEFAULT_REGION`, then
 `us-east-1`, which S3-compatible stores accept. The signature never leaves the repository origin: a redirect
-to another host is followed without it. The MinIO transporter above offers the same through dedicated
+to another host is followed without it, and each hop back to the origin is signed again.
+
+The signature covers the token headers of the repository authentication and the configured headers
+(`aether.connector.http.headers`) whose name starts with `x-amz-`, such as `x-amz-meta-*`; other configured
+headers are sent but not signed. Headers the signer sets itself, namely `Authorization`, `x-amz-date`,
+`x-amz-content-sha256` and `x-amz-security-token`, cannot be configured or used as token headers: the transport
+refuses to start with an error that names the repository and the header, never its value. The MinIO transporter above offers the same through dedicated
 `minio+https` and `s3+https` URLs and an SDK client.
