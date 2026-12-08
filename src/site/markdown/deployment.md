@@ -54,16 +54,16 @@ URL Protocol | Implementation | Description
 
 With path-style access an S3 bucket is an HTTP repository: the repository URL is
 `https://<endpoint>/<bucket>/<prefix>/`, and the only addition S3 needs is a signature on each request.
-Set `aether.connector.http.requestSigner` to `aws-sigv4`, for one repository with the `.<repositoryId>`
+Set `aether.transport.http.requestSigner` to `aws-sigv4`, for one repository with the `.<repositoryId>`
 suffix, and the Apache, JDK and Jetty transports sign every request with AWS Signature Version 4. The
 repository username and password are the access key and the secret key; without repository authentication
 the `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN` environment variables are used.
-The region comes from `aether.connector.http.aws.region`, then `AWS_REGION` or `AWS_DEFAULT_REGION`, then
+The region comes from `aether.transport.http.aws.region`, then `AWS_REGION` or `AWS_DEFAULT_REGION`, then
 `us-east-1`, which S3-compatible stores accept. The signature never leaves the repository origin: a redirect
 to another host is followed without it, and each hop back to the origin is signed again.
 
 The signature covers the token headers of the repository authentication and the configured headers
-(`aether.connector.http.headers`) whose name starts with `x-amz-`, such as `x-amz-meta-*`; other configured
+(`aether.transport.http.headers`) whose name starts with `x-amz-`, such as `x-amz-meta-*`; other configured
 headers are sent but not signed. Headers the signer sets itself, namely `Authorization`, `x-amz-date`,
 `x-amz-content-sha256` and `x-amz-security-token`, cannot be configured or used as token headers: the transport
 refuses to start with an error that names the repository and the header, never its value. The MinIO transporter above offers the same through dedicated
