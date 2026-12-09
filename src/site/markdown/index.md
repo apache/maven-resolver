@@ -25,6 +25,15 @@ author:
 
 # Apache Maven Artifact Resolver
 
+Testing [MPIR PR #710](https://github.com/apache/maven-project-info-reports-plugin/pull/710) = "Merge About, Summary and Maven Coordinates; render inherited sections only where declared":
+
+| Original MPIR Content | New Simplified MPIR Content | Situation |
+| --- | --- | --- |
+| [Root](https://maven.apache.org/resolver-archives/resolver-2.0.26/project-info.html) | [Root](./project-info.html) | hand-written `index.md` |
+| [SPI](https://maven.apache.org/resolver-archives/resolver-2.0.26/maven-resolver-spi/project-info.html) | [SPI](./maven-resolver-spi/project-info.html) | default content when nothing hand-written |
+|  |  | missing situation with a `pom` packaging like [Wagon Providers](https://maven.apache.org/wagon/wagon-providers/) |
+
+
 Apache Maven Artifact Resolver is a library for working with artifact repositories and dependency resolution.
 
 Maven Artifact Resolver deals with the specification of local repository, remote repository, developer workspaces, artifact transports, and artifact resolution. It is expected to be extended by a concrete repository implementation, such as [Maven Artifact Resolver Provider](/ref/current/maven-resolver-provider/) for Maven repositories or any other provider for other repository formats. 
