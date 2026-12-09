@@ -182,8 +182,18 @@ class EnhancedLocalRepositoryManager extends SimpleLocalRepositoryManager {
      * Returns the key Maven Resolver 2.x writes by default, so that an artifact downloaded
      * by Maven 3.10 or 4 from the same repository is accepted. For a plain repository this is
      * {@code <pathSegment(id)>-<sha1(url)>}; for a repository manager the context is appended to
-     * the URL before hashing: {@code <pathSegment(id)>-<sha1(url+context)>}. Entries are still written with
-     * {@link #getRepositoryKey(RemoteRepository, String)}.
+     * the URL before hashing: {@code <pathSegment(id)>-<sha1(url+context)>}.
+     *
+     * <p>The context is significant only for repository managers: the same repository manager
+     * with different contexts produces different keys, so artifacts downloaded in different
+     * contexts are tracked separately.
+     *
+     * <p>Entries are still written with {@link #getRepositoryKey(RemoteRepository, String)}, so that
+     * other Resolver 1.9.x builds keep reading them.
+     *
+     * @param repository the remote repository
+     * @param context the request context, may be {@code null}
+     * @return the repository key in the Resolver 2.x format
      */
     private static String getUrlQualifiedRepositoryKey(RemoteRepository repository, String context) {
         String seed = repository.getUrl();
