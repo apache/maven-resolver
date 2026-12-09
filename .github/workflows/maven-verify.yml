@@ -26,6 +26,7 @@ jobs:
     name: Verify
     uses: apache/maven-gh-actions-shared/.github/workflows/maven-verify.yml@v5
     with:
+      jdk-ea: '28-ea'
       # one Linux job first; the matrix only starts when it passes. master builds on JDK 21+, so the
       # shared default of 17 cannot be used here
       ff-run: true
