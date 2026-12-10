@@ -609,6 +609,7 @@ public class DefaultArtifactResolverTest {
                 RepositoryIdHelper::simpleRepositoryKey,
                 "_remote.repositories",
                 true,
+                false,
                 new TrackingFileManagerSupplier().get(),
                 new DefaultLocalPathPrefixComposerFactory(new DefaultRepositoryKeyFunctionFactory())
                         .createComposer(session));
