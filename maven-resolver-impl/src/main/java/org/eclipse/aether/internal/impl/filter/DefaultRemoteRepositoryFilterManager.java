@@ -41,10 +41,14 @@ import org.eclipse.aether.spi.connector.filter.RemoteRepositoryFilterSource;
 import static java.util.Objects.requireNonNull;
 
 /**
- * Default implementation of {@link RemoteRepositoryFilterManager}, it always returns a {@link RemoteRepositoryFilter}
- * instance, even if no filter sources enabled/registered (then "always allow" instance).
+ * Default implementation of {@link RemoteRepositoryFilterManager}. Returns {@code null} if no filter source
+ * provides a filter for the session.
  * <p>
- * The created {@link RemoteRepositoryFilter} instance is created once per session and cached.
+ * The created {@link RemoteRepositoryFilter} instance is cached in session data, once per session instance, not once
+ * per {@link org.eclipse.aether.SessionData}. Derived sessions share session data with their parent, but may be
+ * reconfigured, and filters are built from (and keep) the session they were created for. For example, prefix discovery
+ * resolves the prefix file with a derived session that skips the prefix filter; sharing the parent's filter with it
+ * would recurse.
  *
  * @since 1.9.0
  */
