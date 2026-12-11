@@ -22,6 +22,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
+import org.eclipse.aether.ConfigurationProperties;
 import org.eclipse.aether.DefaultRepositorySystemSession;
 import org.eclipse.aether.RepositorySystemSession;
 import org.eclipse.aether.impl.UpdatePolicyAnalyzer;
@@ -806,5 +807,25 @@ public class DefaultRemoteRepositoryManagerTest {
             requireNonNull(session, "session cannot be null");
             return false;
         }
+    }
+
+    @Test
+    void testTransientPropertyMarksRepositoryBeforeMirrorSelection() {
+        session.setConfigProperty(ConfigurationProperties.REMOTE_REPOSITORY_TRANSIENT + ".staging", "true");
+        session.setMirrorSelector(new DefaultMirrorSelector()
+                .add("mirror", "https://mirror.invalid/", "default", false, false, "*", null));
+        RemoteRepository staging =
+                newRepo("staging", "https://staging.invalid/", true, "", "").build();
+        RemoteRepository other =
+                newRepo("other", "https://other.invalid/", true, "", "").build();
+
+        List<RemoteRepository> result =
+                manager.aggregateRepositories(session, Collections.emptyList(), Arrays.asList(staging, other), true);
+
+        assertEquals(2, result.size());
+        assertEquals("staging", result.get(0).getId());
+        assertTrue(result.get(0).isTransient());
+        assertEquals("mirror", result.get(1).getId());
+        assertFalse(result.get(1).isTransient());
     }
 }

@@ -18,11 +18,14 @@
  */
 package org.eclipse.aether.internal.impl;
 
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.eclipse.aether.AbstractForwardingRepositorySystemSession;
+import org.eclipse.aether.ConfigurationProperties;
 import org.eclipse.aether.DefaultRepositorySystemSession;
 import org.eclipse.aether.RepositorySystemSession;
 import org.eclipse.aether.RepositorySystemSession.CloseableSession;
@@ -45,11 +48,14 @@ import org.eclipse.aether.util.repository.DefaultMirrorSelector;
 import org.eclipse.aether.util.repository.DefaultProxySelector;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 public class DefaultRepositorySystemTest {
 
@@ -64,6 +70,10 @@ public class DefaultRepositorySystemTest {
     }
 
     private static DefaultRepositorySystem newSystem() {
+        return newSystem(mock(LocalRepositoryProvider.class));
+    }
+
+    private static DefaultRepositorySystem newSystem(LocalRepositoryProvider localRepositoryProvider) {
         return new DefaultRepositorySystem(
                 new StubVersionResolver(),
                 new StubVersionRangeResolver(),
@@ -73,7 +83,7 @@ public class DefaultRepositorySystemTest {
                 mock(DependencyCollector.class),
                 mock(Installer.class),
                 mock(Deployer.class),
-                mock(LocalRepositoryProvider.class),
+                localRepositoryProvider,
                 new StubSyncContextFactory(),
                 new DefaultRemoteRepositoryManager(
                         new DefaultUpdatePolicyAnalyzer(),
@@ -227,5 +237,31 @@ public class DefaultRepositorySystemTest {
         assertNotNull(deployRepo);
         assertSame(proxy, deployRepo.getProxy());
         assertSame(auth, deployRepo.getAuthentication());
+    }
+
+    @Test
+    void testNewDeploymentRepositoryAppliesTransientProperty() {
+        session.setConfigProperty(ConfigurationProperties.REMOTE_REPOSITORY_TRANSIENT + ".staging", "true");
+        RemoteRepository staging = new RemoteRepository.Builder("staging", "default", "http://void").build();
+        RemoteRepository other = new RemoteRepository.Builder("other", "default", "http://void").build();
+        assertTrue(system.newDeploymentRepository(session, staging).isTransient());
+        assertFalse(system.newDeploymentRepository(session, other).isTransient());
+    }
+
+    @Test
+    void testLocalRepositoryManagerCreationCanRegisterSessionEndedHandler(@TempDir Path dir) throws Exception {
+        AtomicBoolean ended = new AtomicBoolean();
+        LocalRepositoryProvider provider = mock(LocalRepositoryProvider.class);
+        when(provider.newLocalRepositoryManager(any(), any())).thenAnswer(invocation -> {
+            ((RepositorySystemSession) invocation.getArgument(0)).addOnSessionEndedHandler(() -> ended.set(true));
+            return new TestLocalRepositoryManager();
+        });
+        try (CloseableSession closeable = newSystem(provider)
+                .createSessionBuilder()
+                .withLocalRepositoryBaseDirectories(dir)
+                .build()) {
+            assertFalse(ended.get());
+        }
+        assertTrue(ended.get());
     }
 }

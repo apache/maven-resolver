@@ -30,6 +30,7 @@ import org.eclipse.aether.repository.NoLocalRepositoryManagerException;
 import org.eclipse.aether.spi.localrepo.LocalRepositoryManagerFactory;
 import org.eclipse.aether.spi.remoterepo.RepositoryKeyFunctionFactory;
 import org.eclipse.aether.util.ConfigUtils;
+import org.eclipse.aether.util.SessionIdUtils;
 
 import static java.util.Objects.requireNonNull;
 
@@ -152,14 +153,17 @@ public class EnhancedLocalRepositoryManagerFactory implements LocalRepositoryMan
         // "enhanced" is what the manager reports, so accepting it makes getContentType() round-trip
         String type = repository.getContentType();
         if ("".equals(type) || "default".equals(type) || NAME.equals(type)) {
-            return new EnhancedLocalRepositoryManager(
+            EnhancedLocalRepositoryManager manager = new EnhancedLocalRepositoryManager(
                     repository.getBasePath(),
                     localPathComposer,
                     repositoryKeyFunctionFactory.trackingRepositoryKeyFunction(session),
                     trackingFilename,
                     legacyLocalRepository,
                     trackingFileManager,
-                    localPathPrefixComposerFactory.createComposer(session));
+                    localPathPrefixComposerFactory.createComposer(session),
+                    SessionIdUtils.sessionId(session));
+            manager.registerTransientCleanup(session);
+            return manager;
         } else {
             throw new NoLocalRepositoryManagerException(repository);
         }

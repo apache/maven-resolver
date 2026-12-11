@@ -44,6 +44,7 @@ import org.eclipse.aether.repository.LocalArtifactResult;
 import org.eclipse.aether.repository.LocalMetadataRequest;
 import org.eclipse.aether.repository.LocalMetadataResult;
 import org.eclipse.aether.repository.RemoteRepository;
+import org.eclipse.aether.util.SessionIdUtils;
 import org.eclipse.aether.util.StringDigestUtil;
 import org.eclipse.aether.util.repository.RepositoryIdHelper;
 import org.junit.jupiter.api.AfterEach;
@@ -133,7 +134,8 @@ public class EnhancedLocalRepositoryManagerTest {
                 true,
                 trackingFileManager,
                 new DefaultLocalPathPrefixComposerFactory(new DefaultRepositoryKeyFunctionFactory())
-                        .createComposer(session));
+                        .createComposer(session),
+                SessionIdUtils.sessionId(session));
     }
 
     @AfterEach
@@ -205,6 +207,47 @@ public class EnhancedLocalRepositoryManagerTest {
         assertEquals(
                 "g/i/d/a.i.d/1.0-SNAPSHOT/a.i.d-1.0-20110329.221805-4.jar",
                 manager.getPathForRemoteArtifact(artifact, remoteRepo, ""));
+    }
+
+    // asserts on the composed relative path, which only the deprecated getPathFor* methods expose
+    @SuppressWarnings("deprecation")
+    @Test
+    void testTransientRepositoryPathsAreSessionPrivateAndOutermost() {
+        RemoteRepository plain = new RemoteRepository.Builder("staging", "default", "ram:/void").build();
+        RemoteRepository trans =
+                new RemoteRepository.Builder(plain).setTransient(true).build();
+        String prefix = ".transient/" + SessionIdUtils.sessionId(session) + "/staging/";
+
+        Artifact artifact = new DefaultArtifact("g.i.d:a.i.d:1.0");
+        assertEquals(
+                prefix + manager.getPathForRemoteArtifact(artifact, plain, ""),
+                manager.getPathForRemoteArtifact(artifact, trans, ""));
+        assertEquals(
+                prefix + manager.getPathForRemoteMetadata(metadata, plain, testContext),
+                manager.getPathForRemoteMetadata(metadata, trans, testContext));
+    }
+
+    @Test
+    void testTransientArtifactIsVisibleOnlyToItsRepository() throws Exception {
+        RemoteRepository staging1 = new RemoteRepository.Builder("staging1", "default", "ram:/void1")
+                .setTransient(true)
+                .build();
+        RemoteRepository staging2 = new RemoteRepository.Builder("staging2", "default", "ram:/void2")
+                .setTransient(true)
+                .build();
+        Collection<String> contexts = Collections.singletonList(testContext);
+        manager.add(session, new LocalArtifactRegistration(artifact, staging1, contexts));
+        Path path = manager.getAbsolutePathForRemoteArtifact(artifact, staging1, testContext);
+        copy(artifact, path);
+
+        assertTrue(path.startsWith(basedir.toPath().resolve(".transient")));
+        assertNotEquals(path, manager.getAbsolutePathForRemoteArtifact(artifact, staging2, testContext));
+        assertTrue(manager.find(session, new LocalArtifactRequest(artifact, Arrays.asList(staging1), testContext))
+                .isAvailable());
+        assertFalse(manager.find(session, new LocalArtifactRequest(artifact, Arrays.asList(staging2), testContext))
+                .isAvailable());
+        assertFalse(manager.find(session, new LocalArtifactRequest(artifact, Arrays.asList(repository), testContext))
+                .isAvailable());
     }
 
     @Test
@@ -436,7 +479,8 @@ public class EnhancedLocalRepositoryManagerTest {
                 true,
                 trackingFileManager,
                 new DefaultLocalPathPrefixComposerFactory(new DefaultRepositoryKeyFunctionFactory())
-                        .createComposer(session));
+                        .createComposer(session),
+                SessionIdUtils.sessionId(session));
     }
 
     @Test

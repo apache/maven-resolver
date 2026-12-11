@@ -190,9 +190,18 @@ public final class DefaultCloseableSession implements CloseableSession {
         // seed the logical session ID; a session derived from another (sharing data) keeps the existing one
         SessionIdUtils.sessionId(this);
 
-        this.localRepositoryManager = getOrCreateLocalRepositoryManager(localRepositoryManager, localRepositories);
-
+        // started before creating the LRM, so components creating it can register session end handlers
         repositorySystemLifecycle.sessionStarted(this);
+        try {
+            this.localRepositoryManager = getOrCreateLocalRepositoryManager(localRepositoryManager, localRepositories);
+        } catch (RuntimeException e) {
+            try {
+                repositorySystemLifecycle.sessionEnded(this);
+            } catch (RuntimeException suppressed) {
+                e.addSuppressed(suppressed);
+            }
+            throw e;
+        }
         onSessionEndedHandlers.forEach(this::addOnSessionEndedHandler);
     }
 

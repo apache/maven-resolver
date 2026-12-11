@@ -216,6 +216,29 @@ public final class ConfigurationProperties {
     public static final String DEFAULT_USER_AGENT = "Aether";
 
     /**
+     * Marks a remote repository as transient (see
+     * {@link org.eclipse.aether.repository.RemoteRepository#isTransient()}): everything downloaded from it is stored
+     * in a session private area of the local repository, and deleted when the session ends. Use it for staging
+     * repositories, whose artifacts must not outlive the build. This key must be suffixed with the repository ID, there
+     * is no global key. The repository ID is matched as is: marking a repository does not mark its mirror. The
+     * property can only mark a repository as transient, never unmark one marked by code.
+     *
+     * @since 2.0.28
+     * @configurationSource {@link RepositorySystemSession#getConfigProperties()}
+     * @configurationType {@link java.lang.Boolean}
+     * @configurationDefaultValue {@link #DEFAULT_REMOTE_REPOSITORY_TRANSIENT}
+     * @configurationRepoIdSuffix Yes
+     */
+    public static final String REMOTE_REPOSITORY_TRANSIENT = PREFIX_AETHER + "remoteRepository.transient";
+
+    /**
+     * The default value to use if {@link #REMOTE_REPOSITORY_TRANSIENT} isn't set.
+     *
+     * @since 2.0.28
+     */
+    public static final boolean DEFAULT_REMOTE_REPOSITORY_TRANSIENT = false;
+
+    /**
      * The maximum amount of time (in milliseconds) to wait for a successful connection to a remote server. Non-positive
      * values indicate no timeout.
      *

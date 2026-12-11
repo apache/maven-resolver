@@ -77,6 +77,7 @@ import org.eclipse.aether.spi.io.PathProcessorSupport;
 import org.eclipse.aether.transfer.ArtifactFilteredOutException;
 import org.eclipse.aether.transfer.ArtifactNotFoundException;
 import org.eclipse.aether.transfer.ArtifactTransferException;
+import org.eclipse.aether.util.SessionIdUtils;
 import org.eclipse.aether.util.repository.RepositoryIdHelper;
 import org.eclipse.aether.util.repository.SimpleResolutionErrorPolicy;
 import org.junit.jupiter.api.AfterEach;
@@ -611,7 +612,8 @@ public class DefaultArtifactResolverTest {
                 true,
                 new TrackingFileManagerSupplier().get(),
                 new DefaultLocalPathPrefixComposerFactory(new DefaultRepositoryKeyFunctionFactory())
-                        .createComposer(session));
+                        .createComposer(session),
+                SessionIdUtils.sessionId(session));
         session.setLocalRepositoryManager(splitLrm);
         RemoteRepository accepted = new RemoteRepository.Builder("accepted", "default", "file:///").build();
         RemoteRepository rejected = new RemoteRepository.Builder("rejected", "default", "file:///").build();

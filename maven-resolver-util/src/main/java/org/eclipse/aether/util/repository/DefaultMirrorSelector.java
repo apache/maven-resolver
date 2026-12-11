@@ -128,6 +128,8 @@ public final class DefaultMirrorSelector implements MirrorSelector {
      * <li>{@code repo,repo1} = {@code repo} or {@code repo1},</li>
      * <li>{@code *,!repo1} = everything except {@code repo1}.</li>
      * </ul>
+     * Wildcards never match transient repositories (see {@link RemoteRepository#isTransient()}): a mirror is not
+     * transient, so mirroring one would keep its artifacts. A transient repository is mirrored only by its ID.
      *
      * @param repository to compare for a match
      * @param pattern used for match
@@ -136,9 +138,10 @@ public final class DefaultMirrorSelector implements MirrorSelector {
     static boolean matchPattern(RemoteRepository repository, String pattern) {
         boolean result = false;
         String originalId = repository.getId();
+        boolean wildcardMatches = !repository.isTransient();
 
         // simple checks first to short circuit processing below.
-        if (WILDCARD.equals(pattern) || pattern.equals(originalId)) {
+        if ((WILDCARD.equals(pattern) && wildcardMatches) || pattern.equals(originalId)) {
             result = true;
         } else {
             // process the list
@@ -158,15 +161,15 @@ public final class DefaultMirrorSelector implements MirrorSelector {
                     break;
                 }
                 // check for external:*
-                else if (EXTERNAL_WILDCARD.equals(repo) && isExternalRepo(repository)) {
+                else if (wildcardMatches && EXTERNAL_WILDCARD.equals(repo) && isExternalRepo(repository)) {
                     result = true;
                     // don't stop processing in case a future segment explicitly excludes this repo
                 }
                 // check for external:http:*
-                else if (EXTERNAL_HTTP_WILDCARD.equals(repo) && isExternalHttpRepo(repository)) {
+                else if (wildcardMatches && EXTERNAL_HTTP_WILDCARD.equals(repo) && isExternalHttpRepo(repository)) {
                     result = true;
                     // don't stop processing in case a future segment explicitly excludes this repo
-                } else if (WILDCARD.equals(repo)) {
+                } else if (wildcardMatches && WILDCARD.equals(repo)) {
                     result = true;
                     // don't stop processing in case a future segment explicitly excludes this repo
                 }

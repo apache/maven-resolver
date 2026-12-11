@@ -110,17 +110,6 @@ class EnhancedLocalRepositoryManager extends SimpleLocalRepositoryManager {
     private final LocalPathPrefixComposer localPathPrefixComposer;
 
     /**
-     * Repository key function used solely for the provenance tracking entries (the repository component of the
-     * keys in the tracking file); path composition keeps using the (system-wide) key function held by the
-     * superclass. URL-qualified by default, so two repositories merely sharing an id are not treated as the same
-     * origin - see {@link org.eclipse.aether.ConfigurationProperties#REPOSITORY_TRACKING_REPOSITORY_KEY_FUNCTION}.
-     * Lookups of entries written under a different key function miss and fail safe: the artifact stays tracked
-     * (so the untracked inter-op fallback in {@link #checkFind} does not accept it) but unavailable, forcing a
-     * checksum-validated re-fetch.
-     */
-    private final RepositoryKeyFunction trackingRepositoryKeyFunction;
-
-    /**
      * Cache of tracking file contents, keyed by tracking file path. Eliminates redundant disk I/O
      * when multiple artifacts in the same directory are resolved — they all share the same
      * {@code _remote.repositories} tracking file. Invalidated on writes via {@link #addRepo}.
@@ -137,6 +126,7 @@ class EnhancedLocalRepositoryManager extends SimpleLocalRepositoryManager {
      */
     private final ConcurrentHashMap<Path, Properties> trackingFileCache = new ConcurrentHashMap<>();
 
+    @SuppressWarnings("checkstyle:parameternumber")
     EnhancedLocalRepositoryManager(
             Path basedir,
             LocalPathComposer localPathComposer,
@@ -144,9 +134,11 @@ class EnhancedLocalRepositoryManager extends SimpleLocalRepositoryManager {
             String trackingFilename,
             boolean legacyLocalRepository,
             TrackingFileManager trackingFileManager,
-            LocalPathPrefixComposer localPathPrefixComposer) {
-        super(basedir, "enhanced", localPathComposer);
-        this.trackingRepositoryKeyFunction = requireNonNull(trackingRepositoryKeyFunction);
+            LocalPathPrefixComposer localPathPrefixComposer,
+            String sessionId) {
+        // tracking entries: lookups of entries written under a different key function miss and fail safe, the
+        // artifact stays tracked (so the untracked inter-op fallback in checkFind does not accept it) but unavailable
+        super(basedir, "enhanced", localPathComposer, trackingRepositoryKeyFunction, sessionId);
         this.trackingFilename = requireNonNull(trackingFilename);
         this.legacyLocalRepository = legacyLocalRepository;
         this.trackingFileManager = requireNonNull(trackingFileManager);
@@ -171,9 +163,13 @@ class EnhancedLocalRepositoryManager extends SimpleLocalRepositoryManager {
     @Deprecated
     @Override
     public String getPathForRemoteArtifact(Artifact artifact, RemoteRepository repository, String context) {
-        return concatPaths(
-                localPathPrefixComposer.getPathPrefixForRemoteArtifact(artifact, repository),
-                super.getPathForRemoteArtifact(artifact, repository, context));
+        requireNonNull(artifact, "artifact cannot be null");
+        requireNonNull(repository, "repository cannot be null");
+        return transientPath(
+                repository,
+                concatPaths(
+                        localPathPrefixComposer.getPathPrefixForRemoteArtifact(artifact, repository),
+                        localPathComposer.getPathForArtifact(artifact, false)));
     }
 
     @Deprecated
@@ -189,15 +185,14 @@ class EnhancedLocalRepositoryManager extends SimpleLocalRepositoryManager {
     public String getPathForRemoteMetadata(Metadata metadata, RemoteRepository repository, String context) {
         requireNonNull(metadata, "metadata cannot be null");
         requireNonNull(repository, "repository cannot be null");
-        if (legacyLocalRepository) {
-            return concatPaths(
-                    localPathPrefixComposer.getPathPrefixForRemoteMetadata(metadata, repository),
-                    super.getPathForRemoteMetadata(metadata, repository, context));
-        } else {
-            return concatPaths(
-                    localPathPrefixComposer.getPathPrefixForRemoteMetadata(metadata, repository),
-                    localPathComposer.getPathForMetadata(metadata, getTrackingRepositoryKey(repository, context)));
-        }
+        String repositoryKey = legacyLocalRepository
+                ? simpleRepositoryKeyFunction.apply(repository, context)
+                : getTrackingRepositoryKey(repository, context);
+        return transientPath(
+                repository,
+                concatPaths(
+                        localPathPrefixComposer.getPathPrefixForRemoteMetadata(metadata, repository),
+                        localPathComposer.getPathForMetadata(metadata, repositoryKey)));
     }
 
     @Override
@@ -227,8 +222,9 @@ class EnhancedLocalRepositoryManager extends SimpleLocalRepositoryManager {
                 filePath = getAbsolutePathForRemoteArtifact(artifact, repository, request.getContext());
 
                 checkFind(
-                        getPrefixDirectory(
-                                localPathPrefixComposer.getPathPrefixForRemoteArtifact(artifact, repository)),
+                        getPrefixDirectory(transientPath(
+                                repository,
+                                localPathPrefixComposer.getPathPrefixForRemoteArtifact(artifact, repository))),
                         filePath,
                         result,
                         verifyRealPath);

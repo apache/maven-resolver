@@ -28,6 +28,7 @@ import org.eclipse.aether.artifact.DefaultArtifact;
 import org.eclipse.aether.repository.LocalArtifactRequest;
 import org.eclipse.aether.repository.LocalArtifactResult;
 import org.eclipse.aether.repository.RemoteRepository;
+import org.eclipse.aether.util.SessionIdUtils;
 import org.eclipse.aether.util.repository.RepositoryIdHelper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -48,7 +49,8 @@ public class EnhancedSplitLocalRepositoryManagerTest extends EnhancedLocalReposi
                 true,
                 trackingFileManager,
                 new DefaultLocalPathPrefixComposerFactory(new DefaultRepositoryKeyFunctionFactory())
-                        .createComposer(session));
+                        .createComposer(session),
+                SessionIdUtils.sessionId(session));
     }
 
     // asserts on the composed relative path, which only the deprecated getPathFor* methods expose
