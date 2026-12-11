@@ -87,4 +87,23 @@ public class RemoteRepositoryTest {
         repo = builder.setUrl("http://user:pass@localhost:1234/path").build();
         assertEquals("localhost", repo.getHost());
     }
+
+    @Test
+    void testTransient() {
+        RemoteRepository plain = new RemoteRepository.Builder("id", "default", "https://repo/").build();
+        assertFalse(plain.isTransient());
+
+        RemoteRepository trans =
+                new RemoteRepository.Builder(plain).setTransient(true).build();
+        assertTrue(trans.isTransient());
+        assertNotEquals(plain, trans);
+        assertNotEquals(plain.hashCode(), trans.hashCode());
+        assertTrue(trans.toString().contains(", transient"));
+        assertTrue(trans.toBareRemoteRepository().isTransient());
+
+        // builder delta: unchanged flag returns the prototype, reset flag equals the original
+        assertSame(trans, new RemoteRepository.Builder(trans).setTransient(true).build());
+        assertEquals(
+                plain, new RemoteRepository.Builder(trans).setTransient(false).build());
+    }
 }

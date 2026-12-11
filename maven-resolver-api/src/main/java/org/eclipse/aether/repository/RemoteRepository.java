@@ -85,6 +85,8 @@ public final class RemoteRepository implements ArtifactRepository {
 
     private final boolean blocked;
 
+    private final boolean transientRepository;
+
     private final Intent intent;
 
     private final int hashCode;
@@ -106,6 +108,9 @@ public final class RemoteRepository implements ArtifactRepository {
                     ? builder.repositoryManager
                     : builder.prototype.repositoryManager;
             blocked = (builder.delta & Builder.BLOCKED) != 0 ? builder.blocked : builder.prototype.blocked;
+            transientRepository = (builder.delta & Builder.TRANSIENT) != 0
+                    ? builder.transientRepository
+                    : builder.prototype.transientRepository;
             mirroredRepositories = (builder.delta & Builder.MIRRORED) != 0
                     ? copy(builder.mirroredRepositories)
                     : builder.prototype.mirroredRepositories;
@@ -120,6 +125,7 @@ public final class RemoteRepository implements ArtifactRepository {
             authentication = builder.authentication;
             repositoryManager = builder.repositoryManager;
             blocked = builder.blocked;
+            transientRepository = builder.transientRepository;
             mirroredRepositories = copy(builder.mirroredRepositories);
             intent = builder.intent;
         }
@@ -145,6 +151,7 @@ public final class RemoteRepository implements ArtifactRepository {
                 mirroredRepositories,
                 repositoryManager,
                 blocked,
+                transientRepository,
                 intent);
     }
 
@@ -250,6 +257,17 @@ public final class RemoteRepository implements ArtifactRepository {
     }
 
     /**
+     * Indicates whether this repository is transient: everything downloaded from it is stored in a session private
+     * area of the local repository, visible only to this repository, and deleted when the session ends.
+     *
+     * @return {@code true} if this repository is transient, {@code false} otherwise.
+     * @since 2.0.28
+     */
+    public boolean isTransient() {
+        return transientRepository;
+    }
+
+    /**
      * Returns the intent this repository is prepared for.
      *
      * @return The intent this repository is prepared for.
@@ -281,6 +299,9 @@ public final class RemoteRepository implements ArtifactRepository {
         if (isBlocked()) {
             buffer.append(", blocked");
         }
+        if (isTransient()) {
+            buffer.append(", transient");
+        }
         buffer.append(")");
         return buffer.toString();
     }
@@ -306,6 +327,7 @@ public final class RemoteRepository implements ArtifactRepository {
                 && Objects.equals(mirroredRepositories, that.mirroredRepositories)
                 && repositoryManager == that.repositoryManager
                 && blocked == that.blocked
+                && transientRepository == that.transientRepository
                 && intent == that.intent;
     }
 
@@ -362,7 +384,8 @@ public final class RemoteRepository implements ArtifactRepository {
                 MIRRORED = 0x0080,
                 REPOMAN = 0x0100,
                 BLOCKED = 0x0200,
-                INTENT = 0x0400;
+                INTENT = 0x0400,
+                TRANSIENT = 0x0800;
 
         int delta;
 
@@ -387,6 +410,8 @@ public final class RemoteRepository implements ArtifactRepository {
         boolean repositoryManager;
 
         boolean blocked;
+
+        boolean transientRepository;
 
         Intent intent = Intent.BARE;
 
@@ -620,6 +645,22 @@ public final class RemoteRepository implements ArtifactRepository {
             this.blocked = blocked;
             if (prototype != null) {
                 delta(BLOCKED, this.blocked, prototype.isBlocked());
+            }
+            return this;
+        }
+
+        /**
+         * Marks the repository as transient or not.
+         *
+         * @param transientRepository {@code true} if everything downloaded from the repository should be stored in a
+         *            session private area of the local repository, deleted when the session ends.
+         * @return This builder for chaining, never {@code null}.
+         * @since 2.0.28
+         */
+        public Builder setTransient(boolean transientRepository) {
+            this.transientRepository = transientRepository;
+            if (prototype != null) {
+                delta(TRANSIENT, this.transientRepository, prototype.isTransient());
             }
             return this;
         }

@@ -101,4 +101,19 @@ public class RepositoryIdHelperTest {
         assertEquals(
                 "apache-SLASH-snapshots-2e126ec79795c077a3c42dc536fa28c13c3bdb0d", func.apply(file_unfriendly, null));
     }
+
+    @Test
+    void transientChangesOnlyDescriptionBasedKeys() {
+        RemoteRepository centralTransient =
+                new RemoteRepository.Builder(central).setTransient(true).build();
+        for (RepositoryIdHelper.RepositoryKeyType type : RepositoryIdHelper.RepositoryKeyType.values()) {
+            RepositoryKeyFunction func = RepositoryIdHelper.getRepositoryKeyFunction(type.name());
+            boolean descriptionBased = type == RepositoryIdHelper.RepositoryKeyType.NGURK
+                    || type == RepositoryIdHelper.RepositoryKeyType.GURK;
+            assertEquals(
+                    descriptionBased,
+                    !func.apply(central, null).equals(func.apply(centralTransient, null)),
+                    type.name());
+        }
+    }
 }

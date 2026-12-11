@@ -599,7 +599,8 @@ public class DefaultRepositorySystem implements RepositorySystem {
         repositorySystemValidator.validateRemoteRepositories(session, Collections.singletonList(repository));
         Authentication auth = session.getAuthenticationSelector().getAuthentication(repository);
         Proxy proxy = session.getProxySelector().getProxy(repository);
-        return new RemoteRepository.Builder(repository)
+        return new RemoteRepository.Builder(
+                        DefaultRemoteRepositoryManager.applyTransientConfiguration(session, repository))
                 .setAuthentication(auth)
                 .setProxy(proxy)
                 .setIntent(RemoteRepository.Intent.DEPLOYMENT)

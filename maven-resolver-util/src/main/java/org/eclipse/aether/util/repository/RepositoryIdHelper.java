@@ -267,6 +267,9 @@ public final class RepositoryIdHelper {
         if (repository.isBlocked()) {
             buffer.append(", blocked");
         }
+        if (repository.isTransient()) {
+            buffer.append(", transient");
+        }
         buffer.append(")");
         return buffer.toString();
     }

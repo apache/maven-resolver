@@ -134,7 +134,9 @@ public class DefaultRemoteRepositoryManager implements RemoteRepositoryManager {
         List<RemoteRepository> result = new ArrayList<>(dominantRepositories);
 
         next:
-        for (RemoteRepository recessiveRepository : recessiveRepositories) {
+        for (RemoteRepository rawRepository : recessiveRepositories) {
+            // before mirror selection, so wildcard mirrors skip property-marked transient repositories
+            RemoteRepository recessiveRepository = applyTransientConfiguration(session, rawRepository);
             RemoteRepository repository = recessiveRepository;
             boolean mirrored = false;
 
@@ -207,6 +209,21 @@ public class DefaultRemoteRepositoryManager implements RemoteRepositoryManager {
                         .setIntent(RemoteRepository.Intent.RESOLUTION)
                         .build())
                 .collect(Collectors.toList());
+    }
+
+    /**
+     * Marks the repository as transient if {@link ConfigurationProperties#REMOTE_REPOSITORY_TRANSIENT} says so for its
+     * ID, so that {@link RemoteRepository#isTransient()} is the single source of truth.
+     */
+    static RemoteRepository applyTransientConfiguration(RepositorySystemSession session, RemoteRepository repository) {
+        if (!repository.isTransient()
+                && ConfigUtils.getBoolean(
+                        session,
+                        ConfigurationProperties.DEFAULT_REMOTE_REPOSITORY_TRANSIENT,
+                        ConfigurationProperties.REMOTE_REPOSITORY_TRANSIENT + "." + repository.getId())) {
+            return new RemoteRepository.Builder(repository).setTransient(true).build();
+        }
+        return repository;
     }
 
     private void logMirror(RepositorySystemSession session, RemoteRepository original, RemoteRepository mirror) {

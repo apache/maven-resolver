@@ -21,8 +21,10 @@ package org.eclipse.aether.internal.impl;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.eclipse.aether.ConfigurationProperties;
@@ -38,6 +40,7 @@ import org.eclipse.aether.repository.LocalRepository;
 import org.eclipse.aether.repository.LocalRepositoryManager;
 import org.eclipse.aether.repository.RemoteRepository;
 import org.eclipse.aether.spi.localrepo.LocalRepositoryManagerFactory;
+import org.eclipse.aether.util.SessionIdUtils;
 import org.eclipse.aether.util.StringDigestUtil;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -235,5 +238,27 @@ public class EnhancedLocalRepositoryManagerFactoryTest {
         LocalRepositoryManager manager = provider.newLocalRepositoryManager(session, new LocalRepository(missing));
 
         assertInstanceOf(EnhancedLocalRepositoryManager.class, manager);
+    }
+
+    @Test
+    void transientAreaIsDeletedOnceWhenLogicalSessionEnds() throws Exception {
+        List<Runnable> handlers = new ArrayList<>();
+        DefaultRepositorySystemSession root = new DefaultRepositorySystemSession(handlers::add);
+        LocalRepositoryManager manager = factory.newInstance(root, new LocalRepository(basedir));
+
+        RemoteRepository staging =
+                new RemoteRepository.Builder(repository).setTransient(true).build();
+        Path file = manager.getAbsolutePathForRemoteArtifact(new DefaultArtifact("gid:aid:1.0"), staging, context);
+        Files.createDirectories(file.getParent());
+        Files.write(file, "artifact".getBytes(StandardCharsets.UTF_8));
+        Path sessionArea = basedir.resolve(".transient").resolve(SessionIdUtils.sessionId(root));
+        assertTrue(file.startsWith(sessionArea));
+
+        // a derived session shares session data: it must not register its own deletion
+        factory.newInstance(new DefaultRepositorySystemSession(root), new LocalRepository(basedir));
+        assertEquals(1, handlers.size());
+
+        handlers.forEach(Runnable::run);
+        assertFalse(Files.exists(sessionArea));
     }
 }

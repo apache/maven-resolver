@@ -174,6 +174,32 @@ recommended way to use it, as it should be rather injected whenever possible.
 This example above is merely a showcase how to obtain LRM implementation
 in unit tests.
 
+## Transient Repositories
+
+A remote repository can be marked as *transient* (since 2.0.28). Everything downloaded from a transient repository,
+artifacts and metadata alike, is stored in a session private area of the local repository, and deleted when the
+session ends. The typical use case is a staging repository: artifacts pulled from it to test a release candidate must
+not stay in the local repository after the vote failed and the staging repository was dropped, looking like real
+releases. The cost is that these artifacts are downloaded again by every build.
+
+Files of a transient repository are stored at `${localRepository}/.transient/<sessionId>/<repositoryKey>/...`, where
+the session ID is unique to each (logical) session, so concurrent builds sharing a local repository never see or
+delete each other's files. The repository key comes from the tracking repository key function, so two transient
+repositories serving the same artifact with different content (like a dropped and a re-staged release candidate)
+never mix. The transient area is the top level, whatever split or custom `LocalPathPrefixComposer` is configured.
+
+A repository is marked as transient with `RemoteRepository.Builder.setTransient(true)`, or with the configuration
+property `aether.remoteRepository.transient.<repoId>=true` (there is no global key). Integrations, like caches, can
+check `RemoteRepository.isTransient()` to skip such repositories.
+
+Wildcard mirror patterns (`*`, `external:*`, `external:http:*`) do not match transient repositories, as a mirror is
+not transient and mirroring one would keep its files: `mirrorOf=*` needs no `!<repoId>` exclusion. A transient
+repository is mirrored only when named by its ID.
+
+The session private area is deleted using session end handlers, so it requires a session supporting them (like the
+sessions created by `RepositorySystem.createSessionBuilder()`). If the JVM dies before the session ends, the area stays
+behind and has to be deleted manually.
+
 ## Shared Access to Local Repository
 
 In case of shared (multi-threaded, multi-process or even multi host) access
