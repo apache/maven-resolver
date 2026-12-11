@@ -33,6 +33,8 @@ import org.eclipse.aether.internal.test.util.TestUtils;
 import org.eclipse.aether.repository.Authentication;
 import org.eclipse.aether.repository.AuthenticationContext;
 import org.eclipse.aether.repository.RemoteRepository;
+import org.eclipse.aether.util.SessionIdUtils;
+import org.eclipse.aether.util.StringDigestUtil;
 import org.eclipse.aether.util.repository.AuthenticationBuilder;
 import org.junit.jupiter.api.Test;
 
@@ -495,6 +497,45 @@ public class HttpTransporterUtilsTest {
         }
         for (String value : Arrays.asList(null, "", " \t", "a\r\nb", "a\u007Fb", "s\u00e9cret", "secr\u20act")) {
             assertFalse(HttpTransporterUtils.isValidTokenValue(value), value);
+        }
+    }
+
+    @Test
+    void sessionHeaderIsOptIn() {
+        DefaultRepositorySystemSession session = TestUtils.newSession();
+        RemoteRepository repository = new RemoteRepository.Builder("test", "default", "https://repo/").build();
+        session.setConfigProperty(ConfigurationProperties.HTTP_HEADERS, Collections.singletonMap("X-Other", "other"));
+        assertEquals(
+                Collections.singletonMap("X-Other", "other"), HttpTransporterUtils.getHttpHeaders(session, repository));
+
+        session.setConfigProperty(ConfigurationProperties.HTTP_SESSION_HEADER + ".test", "Maven-Session");
+        Map<String, String> headers = HttpTransporterUtils.getHttpHeaders(session, repository);
+        assertEquals(2, headers.size());
+        assertEquals("other", headers.get("X-Other"));
+        assertEquals(StringDigestUtil.sha1(SessionIdUtils.sessionId(session)), headers.get("Maven-Session"));
+    }
+
+    @Test
+    void sessionHeaderYieldsToConfiguredHeader() {
+        DefaultRepositorySystemSession session = TestUtils.newSession();
+        RemoteRepository repository = new RemoteRepository.Builder("test", "default", "https://repo/").build();
+        session.setConfigProperty(ConfigurationProperties.HTTP_HEADERS, Collections.singletonMap("maven-session", "x"));
+        session.setConfigProperty(ConfigurationProperties.HTTP_SESSION_HEADER, "Maven-Session");
+        assertEquals(
+                Collections.singletonMap("maven-session", "x"),
+                HttpTransporterUtils.getHttpHeaders(session, repository));
+    }
+
+    @Test
+    void sessionHeaderRejectsInvalidName() {
+        DefaultRepositorySystemSession session = TestUtils.newSession();
+        RemoteRepository repository = new RemoteRepository.Builder("test", "default", "https://repo/").build();
+        for (String name : new String[] {"Bad Name", "Host", "Proxy-Session"}) {
+            session.setConfigProperty(ConfigurationProperties.HTTP_SESSION_HEADER, name);
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> HttpTransporterUtils.getHttpHeaders(session, repository),
+                    name);
         }
     }
 }

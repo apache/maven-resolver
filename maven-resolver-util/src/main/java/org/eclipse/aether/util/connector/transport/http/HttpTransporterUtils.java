@@ -25,6 +25,7 @@ import java.net.UnknownHostException;
 import java.nio.charset.Charset;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Optional;
@@ -38,6 +39,8 @@ import org.eclipse.aether.RepositorySystemSession;
 import org.eclipse.aether.repository.AuthenticationContext;
 import org.eclipse.aether.repository.RemoteRepository;
 import org.eclipse.aether.util.ConfigUtils;
+import org.eclipse.aether.util.SessionIdUtils;
+import org.eclipse.aether.util.StringDigestUtil;
 
 /**
  * A utility class to read HTTP transport related configuration. It implements all HTTP transport related configurations from
@@ -109,15 +112,36 @@ public final class HttpTransporterUtils {
     }
 
     /**
-     * Getter for {@link ConfigurationProperties#HTTP_HEADERS}.
+     * Getter for {@link ConfigurationProperties#HTTP_HEADERS}, plus the session designator header, if
+     * {@link ConfigurationProperties#HTTP_SESSION_HEADER} is set.
+     *
+     * @throws IllegalArgumentException if {@link ConfigurationProperties#HTTP_SESSION_HEADER} is not a valid name
      */
     @SuppressWarnings("unchecked")
     public static Map<String, String> getHttpHeaders(RepositorySystemSession session, RemoteRepository repository) {
-        return (Map<String, String>) ConfigUtils.getMap(
+        Map<String, String> headers = (Map<String, String>) ConfigUtils.getMap(
                 session,
                 Collections.emptyMap(),
                 ConfigurationProperties.HTTP_HEADERS + "." + repository.getId(),
                 ConfigurationProperties.HTTP_HEADERS);
+        String sessionHeader = ConfigUtils.getString(
+                session,
+                null,
+                ConfigurationProperties.HTTP_SESSION_HEADER + "." + repository.getId(),
+                ConfigurationProperties.HTTP_SESSION_HEADER);
+        if (sessionHeader == null || sessionHeader.isEmpty()) {
+            return headers;
+        }
+        if (!isValidTokenHeaderName(sessionHeader)) {
+            throw new IllegalArgumentException(ConfigurationProperties.HTTP_SESSION_HEADER
+                    + " value is not a valid header name: " + sessionHeader);
+        }
+        if (headers.keySet().stream().anyMatch(sessionHeader::equalsIgnoreCase)) {
+            return headers;
+        }
+        HashMap<String, String> result = new HashMap<>(headers);
+        result.put(sessionHeader, StringDigestUtil.sha1(SessionIdUtils.sessionId(session)));
+        return result;
     }
 
     /**
