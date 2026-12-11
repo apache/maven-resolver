@@ -29,6 +29,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -145,6 +146,8 @@ public class DefaultRepositorySystem implements RepositorySystem {
 
     private final AtomicBoolean shutdown;
 
+    private final String systemId;
+
     private final AtomicInteger sessionIdCounter;
 
     private final VersionResolver versionResolver;
@@ -193,6 +196,7 @@ public class DefaultRepositorySystem implements RepositorySystem {
             Map<String, ArtifactDecoratorFactory> artifactDecoratorFactories,
             RepositorySystemValidator repositorySystemValidator) {
         this.shutdown = new AtomicBoolean(false);
+        this.systemId = UUID.randomUUID().toString();
         this.sessionIdCounter = new AtomicInteger(0);
         this.versionResolver = requireNonNull(versionResolver, "version resolver cannot be null");
         this.versionRangeResolver = requireNonNull(versionRangeResolver, "version range resolver cannot be null");
@@ -612,7 +616,7 @@ public class DefaultRepositorySystem implements RepositorySystem {
     public RepositorySystemSession.SessionBuilder createSessionBuilder() {
         validateSystem();
         return new DefaultSessionBuilder(
-                this, repositorySystemLifecycle, () -> "id-" + sessionIdCounter.incrementAndGet());
+                this, repositorySystemLifecycle, () -> systemId + "-" + sessionIdCounter.incrementAndGet());
     }
 
     @Override

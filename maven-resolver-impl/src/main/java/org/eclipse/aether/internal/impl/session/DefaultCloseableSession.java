@@ -49,6 +49,7 @@ import org.eclipse.aether.resolution.ResolutionErrorPolicy;
 import org.eclipse.aether.scope.ScopeManager;
 import org.eclipse.aether.scope.SystemDependencyScope;
 import org.eclipse.aether.transfer.TransferListener;
+import org.eclipse.aether.util.SessionIdUtils;
 import org.eclipse.aether.util.listener.ChainedRepositoryListener;
 import org.eclipse.aether.util.listener.ChainedTransferListener;
 
@@ -185,6 +186,9 @@ public final class DefaultCloseableSession implements CloseableSession {
 
         this.repositorySystem = requireNonNull(repositorySystem);
         this.repositorySystemLifecycle = requireNonNull(repositorySystemLifecycle);
+
+        // seed the logical session ID; a session derived from another (sharing data) keeps the existing one
+        SessionIdUtils.sessionId(this);
 
         this.localRepositoryManager = getOrCreateLocalRepositoryManager(localRepositoryManager, localRepositories);
 
