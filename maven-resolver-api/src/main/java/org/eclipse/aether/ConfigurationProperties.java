@@ -269,6 +269,23 @@ public final class ConfigurationProperties {
     public static final String HTTP_HEADERS = PREFIX_TRANSPORT_HTTP + "headers";
 
     /**
+     * The name of the HTTP header carrying the session designator, to let servers logically group requests of one
+     * session (one build) together. Opt in: no header is sent if not set. The value is the SHA-1 hash of the logical
+     * session ID ({@code org.eclipse.aether.util.SessionIdUtils}): stable for the session, but it does not reveal the
+     * session ID (which shares a prefix across sessions of one JVM), while anyone knowing the session ID can find the
+     * requests of that session. The name must be a valid HTTP field name, not managed by HTTP clients (see
+     * {@code HttpTransporterUtils.isValidTokenHeaderName(String)}). A header with the same name configured in
+     * {@link #HTTP_HEADERS} takes precedence, and the header is scoped like {@link #HTTP_HEADERS} (see
+     * {@link #HTTP_ORIGIN_SCOPED_HEADERS}).
+     *
+     * @since 2.0.28
+     * @configurationSource {@link RepositorySystemSession#getConfigProperties()}
+     * @configurationType {@link java.lang.String}
+     * @configurationRepoIdSuffix Yes
+     */
+    public static final String HTTP_SESSION_HEADER = PREFIX_TRANSPORT_HTTP + "sessionHeader";
+
+    /**
      * The mode that controls how HTTP redirects are handled. By default, any redirect is followed, but this can be
      * restricted to only redirects within the same authority or no redirects at all.
      *

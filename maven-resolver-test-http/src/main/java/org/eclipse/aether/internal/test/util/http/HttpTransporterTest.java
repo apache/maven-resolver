@@ -72,6 +72,8 @@ import org.eclipse.aether.spi.connector.transport.http.RFC9457.HttpRFC9457Except
 import org.eclipse.aether.transfer.HttpTransportProperty;
 import org.eclipse.aether.transfer.NoTransporterException;
 import org.eclipse.aether.transfer.TransferCancelledException;
+import org.eclipse.aether.util.SessionIdUtils;
+import org.eclipse.aether.util.StringDigestUtil;
 import org.eclipse.aether.util.repository.AuthenticationBuilder;
 import org.eclipse.jetty.http.HttpVersion;
 import org.junit.jupiter.api.AfterAll;
@@ -1265,6 +1267,19 @@ public abstract class HttpTransporterTest {
         assertEquals(
                 "secret", httpServer.getLogEntries().get(0).getRequestHeaders().get("X-Secret"));
         assertNull(httpServer.getLogEntries().get(1).getRequestHeaders().get("X-Secret"));
+    }
+
+    @Test
+    protected void testGet_SessionHeader() throws Exception {
+        session.setConfigProperty(ConfigurationProperties.HTTP_SESSION_HEADER, "Maven-Session");
+        newTransporter(httpServer.getHttpUrl());
+
+        transporter.get(new GetTask(URI.create("repo/file.txt")));
+
+        assertEquals(1, httpServer.getLogEntries().size());
+        assertEquals(
+                StringDigestUtil.sha1(SessionIdUtils.sessionId(session)),
+                httpServer.getLogEntries().get(0).getRequestHeaders().get("Maven-Session"));
     }
 
     @Test
