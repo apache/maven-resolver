@@ -298,6 +298,10 @@ public final class AwsSigV4RequestSigner implements HttpRequestSigner {
         return new String(out, 0, n, StandardCharsets.UTF_8);
     }
 
+    private static String decodeQuery(String value) {
+        return decode(value.replace("+", "%20"));
+    }
+
     private static String encodeSegment(String segment) {
         StringBuilder out = new StringBuilder(segment.length() + 8);
         for (byte b : segment.getBytes(StandardCharsets.UTF_8)) {
@@ -320,8 +324,9 @@ public final class AwsSigV4RequestSigner implements HttpRequestSigner {
     }
 
     /**
-     * Each name and value is percent-decoded and encoded again the way S3 expects, then the parameters are sorted by
-     * encoded name and then by encoded value; a parameter without {@code =} has an empty value.
+     * Each name and value is percent-decoded, with {@code +} read as a space as S3 reads it, and encoded again the way
+     * S3 expects; the parameters are then sorted by encoded name and then by encoded value. A parameter without
+     * {@code =} has an empty value, and empty parameters, as from {@code &&}, are skipped.
      */
     static String canonicalQuery(URI uri) {
         String query = uri.getRawQuery();
@@ -330,10 +335,13 @@ public final class AwsSigV4RequestSigner implements HttpRequestSigner {
         }
         List<String[]> parameters = new ArrayList<>();
         for (String parameter : query.split("&")) {
+            if (parameter.isEmpty()) {
+                continue;
+            }
             int eq = parameter.indexOf('=');
             String name = eq >= 0 ? parameter.substring(0, eq) : parameter;
             String value = eq >= 0 ? parameter.substring(eq + 1) : "";
-            parameters.add(new String[] {encodeSegment(decode(name)), encodeSegment(decode(value))});
+            parameters.add(new String[] {encodeSegment(decodeQuery(name)), encodeSegment(decodeQuery(value))});
         }
         parameters.sort((a, b) -> {
             int c = a[0].compareTo(b[0]);

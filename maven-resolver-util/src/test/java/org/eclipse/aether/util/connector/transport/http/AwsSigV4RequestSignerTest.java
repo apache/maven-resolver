@@ -175,6 +175,12 @@ class AwsSigV4RequestSignerTest {
         assertEquals("a=1&a=2&b=", AwsSigV4RequestSigner.canonicalQuery(URI.create("https://h/k?b&a=2&a=1")));
         assertEquals("a=&b=x%20y", AwsSigV4RequestSigner.canonicalQuery(URI.create("https://h/k?b=x%20y&a=")));
         assertEquals("", AwsSigV4RequestSigner.canonicalQuery(URI.create("https://h/k")));
+        // S3 reads '+' in the query as a space and ignores empty parameters
+        assertEquals(
+                "list-type=2&prefix=a%20b",
+                AwsSigV4RequestSigner.canonicalQuery(URI.create("https://h/k?list-type=2&prefix=a+b")));
+        assertEquals("a=1&b=2", AwsSigV4RequestSigner.canonicalQuery(URI.create("https://h/k?a=1&&b=2&")));
+        assertEquals("p=a%2Bb", AwsSigV4RequestSigner.canonicalQuery(URI.create("https://h/k?p=a%2Bb")));
         String canonical = signer("us-east-1", null)
                 .sign("GET", URI.create("https://h/k?versionId=a%2Fb&acl"), Collections.emptyMap())
                 .get("Authorization");
