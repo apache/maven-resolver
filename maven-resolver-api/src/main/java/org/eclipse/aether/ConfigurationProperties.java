@@ -459,8 +459,8 @@ public final class ConfigurationProperties {
      * <p>
      * The signature is computed last and covers the {@code Host} header, the headers the signer sets
      * ({@code x-amz-date}, {@code x-amz-content-sha256}, {@code x-amz-security-token}), the token headers
-     * and the configured headers whose name starts with {@code x-amz-}; other configured headers are sent but not
-     * signed. A token header or a configured header the signer sets itself, such as {@code Authorization},
+     * and the configured headers whose name starts with {@code x-amz-} or is {@code Content-MD5}; other configured
+     * headers are sent but not signed. A token header or a configured header the signer sets itself, such as {@code Authorization},
      * {@code x-amz-date} or {@code x-amz-content-sha256}, is refused when the transport is created. The signature
      * and the token headers are sent only to the repository origin, never to the target of a redirect to another
      * host, and each hop to the repository origin is signed again.

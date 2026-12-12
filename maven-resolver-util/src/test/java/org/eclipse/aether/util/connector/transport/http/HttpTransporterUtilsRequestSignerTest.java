@@ -126,16 +126,18 @@ class HttpTransporterUtilsRequestSignerTest {
                     .build());
 
     @Test
-    void signedHeadersAreTokenHeadersAndConfiguredAmzHeaders() {
+    void signedHeadersAreTokenHeadersConfiguredAmzHeadersAndContentMd5() {
         Map<String, String> headers = new LinkedHashMap<>();
         headers.put("Private-Token", "t0ken");
         headers.put("X-Amz-Meta-Team", "infra");
+        headers.put("content-md5", "1B2M2Y8AsgTpgAmY7PhCfg==");
         headers.put("User-Agent", "unsigned");
         Map<String, String> signed = HttpTransporterUtils.getSignedHeaders(
                 SIGNER, Collections.singleton("Private-Token"), headers, repository);
-        assertEquals(2, signed.size());
+        assertEquals(3, signed.size());
         assertEquals("t0ken", signed.get("private-token"), "case-insensitive");
         assertEquals("infra", signed.get("x-amz-meta-team"));
+        assertEquals("1B2M2Y8AsgTpgAmY7PhCfg==", signed.get("Content-MD5"));
         assertThrows(UnsupportedOperationException.class, () -> signed.put("a", "b"));
     }
 

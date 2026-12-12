@@ -468,8 +468,8 @@ public final class HttpTransporterUtils {
     /**
      * Collects the headers a request signer has to cover, and refuses headers the signer owns. Call it once the
      * token headers are in the configured headers (see {@link #putTokenHeaders(AuthenticationContext, Map)}):
-     * the result holds the token headers and the configured {@code x-amz-*} headers, which are sent and signed;
-     * other configured headers are sent unsigned.
+     * the result holds the token headers, the configured {@code x-amz-*} headers and a configured {@code Content-MD5},
+     * which are sent and signed; other configured headers are sent unsigned.
      *
      * @param signer the signer of the repository, may be {@code null}, then the result is empty
      * @param tokenHeaders the names of the token headers, as returned by
@@ -497,7 +497,9 @@ public final class HttpTransporterUtils {
                         + ", but the request signer " + signer.getClass().getSimpleName()
                         + " sets that header itself");
             }
-            if (tokenHeaders.contains(name) || name.regionMatches(true, 0, "x-amz-", 0, 6)) {
+            if (tokenHeaders.contains(name)
+                    || name.regionMatches(true, 0, "x-amz-", 0, 6)
+                    || "Content-MD5".equalsIgnoreCase(name)) {
                 signed.put(name, String.valueOf(header.getValue()));
             }
         }

@@ -174,7 +174,7 @@ final class ApacheTransporter extends AbstractTransporter implements HttpTranspo
     private final HttpRequestSigner requestSigner;
 
     /**
-     * The headers the signer covers besides its own: token headers and configured {@code x-amz-*} headers.
+     * The headers the signer covers besides its own: token headers, configured {@code x-amz-*} headers and a configured {@code Content-MD5}.
      */
     private final Map<String, String> signedHeaders;
 
