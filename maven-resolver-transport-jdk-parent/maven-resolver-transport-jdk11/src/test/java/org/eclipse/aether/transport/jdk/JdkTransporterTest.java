@@ -65,6 +65,11 @@ class JdkTransporterTest extends HttpTransporterTest {
     @Test
     protected void testRetryLogging_IntervalTooLong() {}
 
+    @Override
+    @Disabled("JDK HttpClient does not answer the proxy's Basic challenge on CONNECT, with or without a signer")
+    @Test
+    protected void testSigner_HttpsThroughAuthenticatedConnectProxy() {}
+
     static {
         // uncomment to enable http client logging
         // https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/module-summary.html#jdk.httpclient.HttpClient.log

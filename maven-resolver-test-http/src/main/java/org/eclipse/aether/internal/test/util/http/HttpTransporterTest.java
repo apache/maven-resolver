@@ -41,6 +41,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
@@ -75,6 +76,11 @@ import org.eclipse.aether.transfer.NoTransporterException;
 import org.eclipse.aether.transfer.TransferCancelledException;
 import org.eclipse.aether.util.repository.AuthenticationBuilder;
 import org.eclipse.jetty.http.HttpVersion;
+import org.eclipse.jetty.server.Request;
+import org.eclipse.jetty.server.Response;
+import org.eclipse.jetty.server.Server;
+import org.eclipse.jetty.server.ServerConnector;
+import org.eclipse.jetty.server.handler.ConnectHandler;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -1688,6 +1694,61 @@ public abstract class HttpTransporterTest {
         assertTrue(entry.getRequestHeaders().get("Proxy-Authorization").startsWith("Basic "));
         // the Basic credentials of the proxy are not the repository's, and the signature is not Basic
         assertTrue(entry.getRequestHeaders().get("Authorization").contains("SignedHeaders=host;"));
+    }
+
+    @Test
+    protected void testSigner_HttpsThroughAuthenticatedConnectProxy() throws Exception {
+        assumeTrue(supportsRequestSigner());
+        configureSigner();
+        httpServer.addHttp2ConnectorWithMutualTLS();
+        String expected =
+                "Basic " + Base64.getEncoder().encodeToString("proxyuser:proxypass".getBytes(StandardCharsets.UTF_8));
+        AtomicInteger authenticatedConnects = new AtomicInteger();
+        Server proxyServer = new Server();
+        ServerConnector connector = new ServerConnector(proxyServer);
+        connector.setHost(httpServer.getHost());
+        proxyServer.addConnector(connector);
+        proxyServer.setHandler(new ConnectHandler() {
+            @Override
+            protected boolean handleAuthentication(Request request, Response response, String address) {
+                if (expected.equals(request.getHeaders().get("Proxy-Authorization"))) {
+                    authenticatedConnects.incrementAndGet();
+                    return true;
+                }
+                response.getHeaders().put("Proxy-Authenticate", "Basic realm=\"proxy\"");
+                return false;
+            }
+        });
+        proxyServer.start();
+        try {
+            proxy = new Proxy(
+                    Proxy.TYPE_HTTP,
+                    httpServer.getHost(),
+                    connector.getLocalPort(),
+                    new AuthenticationBuilder()
+                            .addUsername("proxyuser")
+                            .addPassword("proxypass")
+                            .build());
+            auth = signingKeysAndToken();
+            newTransporter(httpServer.getHttpsUrl());
+
+            GetTask task = new GetTask(URI.create("repo/file.txt"));
+            transporter.get(task);
+
+            assertEquals("test", task.getDataString());
+            assertTrue(authenticatedConnects.get() > 0, "the tunnel must be opened with the proxy credentials");
+            HttpServer.LogEntry entry =
+                    httpServer.getLogEntries().get(httpServer.getLogEntries().size() - 1);
+            assertSigned(entry);
+            assertNull(
+                    entry.getRequestHeaders().get("Proxy-Authorization"), "proxy credentials must stay in the CONNECT");
+        } finally {
+            if (transporter != null) {
+                transporter.close();
+                transporter = null;
+            }
+            proxyServer.stop();
+        }
     }
 
     @Test
