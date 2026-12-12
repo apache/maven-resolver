@@ -18,6 +18,10 @@
  */
 package org.apache.maven.resolver.examples;
 
+import java.net.URI;
+import java.nio.file.Files;
+import java.util.Collections;
+
 import org.apache.maven.resolver.examples.util.Booter;
 import org.eclipse.aether.RepositorySystem;
 import org.eclipse.aether.RepositorySystemSession.CloseableSession;
@@ -26,10 +30,6 @@ import org.eclipse.aether.metadata.Metadata;
 import org.eclipse.aether.repository.RemoteRepository;
 import org.eclipse.aether.resolution.MetadataRequest;
 import org.eclipse.aether.resolution.MetadataResult;
-
-import java.net.URI;
-import java.nio.file.Files;
-import java.util.Collections;
 
 /**
  * Shows how to download any resource using Resolver.
@@ -46,7 +46,7 @@ public class DownloadAnyResource {
         System.out.println(DownloadAnyResource.class.getSimpleName());
 
         try (RepositorySystem system = Booter.newRepositorySystem(Booter.selectFactory(args));
-             CloseableSession session = Booter.newRepositorySystemSession(system, Booter.selectFs(args))
+                CloseableSession session = Booter.newRepositorySystemSession(system, Booter.selectFs(args))
                         .build()) {
 
             // the resource we want to download with all the settings of Maven transport applied
@@ -55,17 +55,23 @@ public class DownloadAnyResource {
 
             // type must not start with "/", so we cut it
             Metadata resource = new DefaultMetadata(uri.getPath().substring(1), Metadata.Nature.RELEASE_OR_SNAPSHOT);
-            MetadataRequest  request = new MetadataRequest();
-            request.setRepository(new RemoteRepository.Builder("whatever-or-configurable-if-auth-needed", "default", uri.getScheme() + "://" + uri.getAuthority()).build());
+            MetadataRequest request = new MetadataRequest();
+            request.setRepository(new RemoteRepository.Builder(
+                            "whatever-or-configurable-if-auth-needed",
+                            "default",
+                            uri.getScheme() + "://" + uri.getAuthority())
+                    .build());
             request.setMetadata(resource);
             request.setRequestContext("demo");
 
-            MetadataResult result = system.resolveMetadata(session, Collections.singleton(request)).get(0);
+            MetadataResult result = system.resolveMetadata(session, Collections.singleton(request))
+                    .get(0);
 
             // content via result.metadata.path/file
             System.out.println(Files.readString(result.getMetadata().getPath()));
 
-            // IMPORTANT: resource landed is local repository; make sure you clean up if needed, or just let caching apply
+            // IMPORTANT: resource landed is local repository; make sure you clean up if needed, or just let caching
+            // apply
         }
     }
 }
