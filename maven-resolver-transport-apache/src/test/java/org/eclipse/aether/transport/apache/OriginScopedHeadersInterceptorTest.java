@@ -127,4 +127,28 @@ public class OriginScopedHeadersInterceptorTest {
         empty.process(request, contextTargeting(new HttpHost("cdn.example.net", -1, "https")));
         assertConfiguredHeadersPresent(request);
     }
+
+    @Test
+    void isOriginFailsClosed() {
+        assertTrue(interceptor.isOrigin(contextTargeting(new HttpHost("repo.example.com", 443, "https"))));
+        assertFalse(interceptor.isOrigin(contextTargeting(new HttpHost("cdn.example.net", -1, "https"))));
+        assertFalse(interceptor.isOrigin(contextTargeting(null)));
+        assertFalse(interceptor.isOrigin(null));
+    }
+
+    @Test
+    void stripsTheNamesOfASigner() throws Exception {
+        OriginScopedHeadersInterceptor signing = new OriginScopedHeadersInterceptor(
+                ORIGIN, Arrays.asList("Authorization", "x-amz-date", "X-Amz-Content-Sha256"));
+        HttpRequest request = newRequestWithConfiguredHeaders();
+        request.setHeader("X-Amz-Date", "20250101T000000Z");
+        request.setHeader("x-amz-content-sha256", "UNSIGNED-PAYLOAD");
+
+        signing.process(request, contextTargeting(new HttpHost("cdn.example.net", -1, "https")));
+
+        assertFalse(request.containsHeader("Authorization"));
+        assertFalse(request.containsHeader("x-amz-date"));
+        assertFalse(request.containsHeader("X-Amz-Content-Sha256"));
+        assertTrue(request.containsHeader("Private-Token"), "not a scoped name here");
+    }
 }

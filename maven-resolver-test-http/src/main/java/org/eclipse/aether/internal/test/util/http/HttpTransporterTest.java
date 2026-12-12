@@ -41,8 +41,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -74,6 +76,11 @@ import org.eclipse.aether.transfer.NoTransporterException;
 import org.eclipse.aether.transfer.TransferCancelledException;
 import org.eclipse.aether.util.repository.AuthenticationBuilder;
 import org.eclipse.jetty.http.HttpVersion;
+import org.eclipse.jetty.server.Request;
+import org.eclipse.jetty.server.Response;
+import org.eclipse.jetty.server.Server;
+import org.eclipse.jetty.server.ServerConnector;
+import org.eclipse.jetty.server.handler.ConnectHandler;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -90,7 +97,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertLinesMatch;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -285,6 +294,15 @@ public abstract class HttpTransporterTest {
      * @return {@code true} if HTTP/2 is supported, {@code false} otherwise.
      */
     protected boolean supportsHttp2() {
+        return true;
+    }
+
+    /**
+     * Indicates whether the transporter implementation signs requests, see
+     * {@link ConfigurationProperties#HTTP_REQUEST_SIGNER}.
+     * @return {@code true} if request signing is supported, {@code false} otherwise.
+     */
+    protected boolean supportsRequestSigner() {
         return true;
     }
 
@@ -1429,6 +1447,308 @@ public abstract class HttpTransporterTest {
         assertTrue(redirectTarget.getPath().startsWith("/repo/file.txt"));
         assertNull(redirectTarget.getRequestHeaders().get("CF-Access-Client-Id"));
         assertNull(redirectTarget.getRequestHeaders().get("CF-Access-Client-Secret"));
+    }
+
+    private void configureSigner() {
+        session.setConfigProperty(
+                ConfigurationProperties.HTTP_REQUEST_SIGNER, ConfigurationProperties.HTTP_REQUEST_SIGNER_AWS_SIGV4);
+        session.setConfigProperty(ConfigurationProperties.HTTP_AWS_REGION, "us-east-1");
+    }
+
+    /**
+     * The repository authentication of a signed repository: username and password are the access key and secret key,
+     * plus the Private-Token token header.
+     */
+    private static Authentication signingKeysAndToken() {
+        return new AuthenticationBuilder()
+                .addUsername("AKIDEXAMPLE")
+                .addPassword("secret-key-value")
+                .addTokenHeader("Private-Token", "testtoken")
+                .build();
+    }
+
+    private static boolean isSignature(String authorization) {
+        return authorization != null && authorization.startsWith("AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/");
+    }
+
+    private static void assertSigned(HttpServer.LogEntry entry) {
+        Map<String, String> headers = entry.getRequestHeaders();
+        assertTrue(isSignature(headers.get("Authorization")), "signed " + entry.getPath());
+        assertNotNull(headers.get("x-amz-date"));
+        assertEquals("UNSIGNED-PAYLOAD", headers.get("x-amz-content-sha256"));
+    }
+
+    private static void assertNoSignatureNorToken(HttpServer.LogEntry entry) {
+        Map<String, String> headers = entry.getRequestHeaders();
+        assertNull(headers.get("Authorization"), entry.getPath());
+        assertNull(headers.get("x-amz-date"), entry.getPath());
+        assertNull(headers.get("x-amz-content-sha256"), entry.getPath());
+        assertNull(headers.get("x-amz-security-token"), entry.getPath());
+        assertNull(headers.get("Private-Token"), entry.getPath());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "token, Authorization",
+        "configured, Authorization",
+        "configured, authorization",
+        "configured, X-Amz-Date",
+        "configured, x-amz-content-sha256"
+    })
+    protected void testSigner_RejectsHeadersTheSignerOwns(String how, String header) {
+        assumeTrue(supportsRequestSigner());
+        configureSigner();
+        auth = new AuthenticationBuilder()
+                .addUsername("AKIDEXAMPLE")
+                .addPassword("secret-key-value")
+                .build();
+        if ("token".equals(how)) {
+            auth = new AuthenticationBuilder()
+                    .addUsername("AKIDEXAMPLE")
+                    .addPassword("secret-key-value")
+                    .addCustom(tokenAuth(header, "leaky-header-secret"))
+                    .build();
+        } else {
+            session.setConfigProperty(ConfigurationProperties.HTTP_HEADERS, Map.of(header, "leaky-header-secret"));
+        }
+        IllegalArgumentException e =
+                assertThrows(IllegalArgumentException.class, () -> newTransporter(httpServer.getHttpUrl()));
+        assertTrue(e.getMessage().contains("test"), e.getMessage());
+        assertTrue(e.getMessage().contains(header), e.getMessage());
+        assertFalse(e.getMessage().contains("leaky-header-secret"), e.getMessage());
+        assertFalse(e.getMessage().contains("secret-key-value"), e.getMessage());
+    }
+
+    @Test
+    protected void testSigner_SignatureCoversTokenAndAmzHeadersOnly() throws Exception {
+        assumeTrue(supportsRequestSigner());
+        configureSigner();
+        session.setConfigProperty(
+                ConfigurationProperties.HTTP_HEADERS, Map.of("X-Amz-Meta-Team", "infra", "X-Unsigned", "not covered"));
+        auth = signingKeysAndToken();
+        newTransporter(httpServer.getHttpUrl());
+
+        transporter.get(new GetTask(URI.create("repo/file.txt")));
+
+        Map<String, String> headers = httpServer.getLogEntries().get(0).getRequestHeaders();
+        assertEquals("testtoken", headers.get("Private-Token"));
+        assertEquals("infra", headers.get("X-Amz-Meta-Team"));
+        String authorization = headers.get("Authorization");
+        assertTrue(isSignature(authorization), authorization);
+        Matcher signedHeaders = Pattern.compile("SignedHeaders=([^,]+),").matcher(authorization);
+        assertTrue(signedHeaders.find(), authorization);
+        assertEquals(
+                List.of("host", "private-token", "x-amz-content-sha256", "x-amz-date", "x-amz-meta-team"),
+                List.of(signedHeaders.group(1).split(";")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    protected void testSigner_CredentialsAreNeverSentAsBasic(boolean preemptive) throws Exception {
+        assumeTrue(supportsRequestSigner());
+        configureSigner();
+        session.setConfigProperty(ConfigurationProperties.HTTP_PREEMPTIVE_AUTH, preemptive);
+        session.setConfigProperty(ConfigurationProperties.HTTP_PREEMPTIVE_PUT_AUTH, preemptive);
+        // the server asks for Basic credentials, which are the signing keys: they must not be offered, not even
+        // as an answer to the challenge
+        httpServer.setAuthentication("AKIDEXAMPLE", "secret-key-value");
+        auth = signingKeysAndToken();
+        newTransporter(httpServer.getHttpUrl());
+
+        HttpTransporterException e = assertThrows(
+                HttpTransporterException.class, () -> transporter.get(new GetTask(URI.create("repo/file.txt"))));
+
+        assertEquals(401, e.getStatusCode());
+        assertEquals(1, httpServer.getLogEntries().size());
+        assertSigned(httpServer.getLogEntries().get(0));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    protected void testSigner_SameOriginRedirectIsSignedAgain(boolean scoped) throws Exception {
+        assumeTrue(supportsRequestSigner());
+        configureSigner();
+        session.setConfigProperty(ConfigurationProperties.HTTP_ORIGIN_SCOPED_HEADERS, scoped);
+        auth = signingKeysAndToken();
+        newTransporter(httpServer.getHttpUrl());
+
+        GetTask task = new GetTask(URI.create("redirect/file.txt"));
+        transporter.get(task);
+
+        assertEquals("test", task.getDataString());
+        assertEquals(2, httpServer.getLogEntries().size());
+        HttpServer.LogEntry first = httpServer.getLogEntries().get(0);
+        HttpServer.LogEntry second = httpServer.getLogEntries().get(1);
+        assertTrue(second.getPath().startsWith("/repo/file.txt"), second.getPath());
+        assertSigned(first);
+        assertSigned(second);
+        assertEquals("testtoken", second.getRequestHeaders().get("Private-Token"));
+        // the signature is for the path of the hop, not the one of the first request
+        assertNotEquals(
+                first.getRequestHeaders().get("Authorization"),
+                second.getRequestHeaders().get("Authorization"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    protected void testSigner_CrossOriginRedirectCarriesNoSignatureNorToken(boolean scoped) throws Exception {
+        assumeTrue(supportsRequestSigner());
+        configureSigner();
+        session.setConfigProperty(ConfigurationProperties.HTTP_ORIGIN_SCOPED_HEADERS, scoped);
+        auth = signingKeysAndToken();
+        newTransporter(httpServer.getHttpUrl());
+
+        GetTask task = new GetTask(URI.create("redirect/file.txt?host=127.0.0.1"));
+        transporter.get(task);
+
+        assertEquals("test", task.getDataString());
+        assertEquals(2, httpServer.getLogEntries().size());
+        assertSigned(httpServer.getLogEntries().get(0));
+        HttpServer.LogEntry foreign = httpServer.getLogEntries().get(1);
+        assertTrue(foreign.getPath().startsWith("/repo/file.txt"), foreign.getPath());
+        assertNoSignatureNorToken(foreign);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    protected void testSigner_ReturnToOriginIsSignedAndHasToken(boolean scoped) throws Exception {
+        assumeTrue(supportsRequestSigner());
+        configureSigner();
+        session.setConfigProperty(ConfigurationProperties.HTTP_ORIGIN_SCOPED_HEADERS, scoped);
+        auth = signingKeysAndToken();
+        newTransporter(httpServer.getHttpUrl());
+
+        // repository origin -> 127.0.0.1 (another origin) -> back to the repository origin
+        GetTask task = new GetTask(URI.create("redirect/file.txt?host=127.0.0.1&then=" + httpServer.getHost()));
+        transporter.get(task);
+
+        assertEquals("test", task.getDataString());
+        assertEquals(3, httpServer.getLogEntries().size());
+        HttpServer.LogEntry first = httpServer.getLogEntries().get(0);
+        HttpServer.LogEntry away = httpServer.getLogEntries().get(1);
+        HttpServer.LogEntry back = httpServer.getLogEntries().get(2);
+        assertTrue(away.getPath().startsWith("/bounce/"), away.getPath());
+        assertTrue(back.getPath().startsWith("/repo/file.txt"), back.getPath());
+        assertSigned(first);
+        assertNoSignatureNorToken(away);
+        assertSigned(back);
+        assertEquals("testtoken", back.getRequestHeaders().get("Private-Token"));
+        assertNotEquals(
+                first.getRequestHeaders().get("Authorization"),
+                back.getRequestHeaders().get("Authorization"));
+    }
+
+    @Test
+    protected void testSigner_RetriedRequestIsSignedAgain() throws Exception {
+        assumeTrue(supportsRequestSigner());
+        configureSigner();
+        session.setConfigProperty(ConfigurationProperties.HTTP_RETRY_HANDLER_COUNT, 1);
+        // x-amz-date has a resolution of one second: wait for longer than that between the attempts
+        session.setConfigProperty(ConfigurationProperties.HTTP_RETRY_HANDLER_INTERVAL, 1100);
+        session.setConfigProperty(ConfigurationProperties.HTTP_RETRY_HANDLER_INTERVAL_MAX, 1100);
+        auth = signingKeysAndToken();
+        newTransporter(httpServer.getHttpUrl());
+        httpServer.setServerErrorsBeforeWorks(1, 503);
+
+        GetTask task = new GetTask(URI.create("repo/file.txt"));
+        transporter.get(task);
+
+        assertEquals("test", task.getDataString());
+        assertEquals(2, httpServer.getLogEntries().size());
+        HttpServer.LogEntry first = httpServer.getLogEntries().get(0);
+        HttpServer.LogEntry retry = httpServer.getLogEntries().get(1);
+        assertSigned(first);
+        assertSigned(retry);
+        assertNotEquals(
+                first.getRequestHeaders().get("x-amz-date"),
+                retry.getRequestHeaders().get("x-amz-date"),
+                "a retry must not replay the date of the first attempt");
+        assertNotEquals(
+                first.getRequestHeaders().get("Authorization"),
+                retry.getRequestHeaders().get("Authorization"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    protected void testSigner_ThroughProxyWithProxyAuthentication(boolean preemptive) throws Exception {
+        assumeTrue(supportsRequestSigner());
+        configureSigner();
+        session.setConfigProperty(ConfigurationProperties.HTTP_PREEMPTIVE_AUTH, preemptive);
+        httpServer.setProxyAuthentication("testuser", "testpass");
+        Authentication proxyAuth = new AuthenticationBuilder()
+                .addUsername("testuser")
+                .addPassword("testpass")
+                .build();
+        proxy = new Proxy(Proxy.TYPE_HTTP, httpServer.getHost(), httpServer.getHttpPort(), proxyAuth);
+        auth = signingKeysAndToken();
+        newTransporter("http://bad.localhost:1/");
+
+        GetTask task = new GetTask(URI.create("repo/file.txt"));
+        transporter.get(task);
+
+        assertEquals("test", task.getDataString());
+        HttpServer.LogEntry entry =
+                httpServer.getLogEntries().get(httpServer.getLogEntries().size() - 1);
+        assertSigned(entry);
+        assertNotNull(entry.getRequestHeaders().get("Proxy-Authorization"));
+        assertTrue(entry.getRequestHeaders().get("Proxy-Authorization").startsWith("Basic "));
+        // the Basic credentials of the proxy are not the repository's, and the signature is not Basic
+        assertTrue(entry.getRequestHeaders().get("Authorization").contains("SignedHeaders=host;"));
+    }
+
+    @Test
+    protected void testSigner_HttpsThroughAuthenticatedConnectProxy() throws Exception {
+        assumeTrue(supportsRequestSigner());
+        configureSigner();
+        httpServer.addHttp2ConnectorWithMutualTLS();
+        String expected =
+                "Basic " + Base64.getEncoder().encodeToString("proxyuser:proxypass".getBytes(StandardCharsets.UTF_8));
+        AtomicInteger authenticatedConnects = new AtomicInteger();
+        Server proxyServer = new Server();
+        ServerConnector connector = new ServerConnector(proxyServer);
+        connector.setHost(httpServer.getHost());
+        proxyServer.addConnector(connector);
+        proxyServer.setHandler(new ConnectHandler() {
+            @Override
+            protected boolean handleAuthentication(Request request, Response response, String address) {
+                if (expected.equals(request.getHeaders().get("Proxy-Authorization"))) {
+                    authenticatedConnects.incrementAndGet();
+                    return true;
+                }
+                response.getHeaders().put("Proxy-Authenticate", "Basic realm=\"proxy\"");
+                return false;
+            }
+        });
+        proxyServer.start();
+        try {
+            proxy = new Proxy(
+                    Proxy.TYPE_HTTP,
+                    httpServer.getHost(),
+                    connector.getLocalPort(),
+                    new AuthenticationBuilder()
+                            .addUsername("proxyuser")
+                            .addPassword("proxypass")
+                            .build());
+            auth = signingKeysAndToken();
+            newTransporter(httpServer.getHttpsUrl());
+
+            GetTask task = new GetTask(URI.create("repo/file.txt"));
+            transporter.get(task);
+
+            assertEquals("test", task.getDataString());
+            assertTrue(authenticatedConnects.get() > 0, "the tunnel must be opened with the proxy credentials");
+            HttpServer.LogEntry entry =
+                    httpServer.getLogEntries().get(httpServer.getLogEntries().size() - 1);
+            assertSigned(entry);
+            assertNull(
+                    entry.getRequestHeaders().get("Proxy-Authorization"), "proxy credentials must stay in the CONNECT");
+        } finally {
+            if (transporter != null) {
+                transporter.close();
+                transporter = null;
+            }
+            proxyServer.stop();
+        }
     }
 
     @Test

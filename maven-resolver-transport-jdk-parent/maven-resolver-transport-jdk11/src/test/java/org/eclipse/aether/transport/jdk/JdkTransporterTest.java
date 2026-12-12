@@ -65,6 +65,12 @@ class JdkTransporterTest extends HttpTransporterTest {
     @Test
     protected void testRetryLogging_IntervalTooLong() {}
 
+    @Override
+    @Disabled("The JDK disables Basic proxy authentication on CONNECT by default; passes with "
+            + "-Djdk.http.auth.tunneling.disabledSchemes= (see transporter-known-issues.md)")
+    @Test
+    protected void testSigner_HttpsThroughAuthenticatedConnectProxy() {}
+
     static {
         // uncomment to enable http client logging
         // https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/module-summary.html#jdk.httpclient.HttpClient.log
