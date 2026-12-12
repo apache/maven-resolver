@@ -66,7 +66,8 @@ class JdkTransporterTest extends HttpTransporterTest {
     protected void testRetryLogging_IntervalTooLong() {}
 
     @Override
-    @Disabled("JDK HttpClient does not answer the proxy's Basic challenge on CONNECT, with or without a signer")
+    @Disabled("The JDK disables Basic proxy authentication on CONNECT by default; passes with "
+            + "-Djdk.http.auth.tunneling.disabledSchemes= (see transporter-known-issues.md)")
     @Test
     protected void testSigner_HttpsThroughAuthenticatedConnectProxy() {}
 
