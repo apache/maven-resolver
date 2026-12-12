@@ -66,5 +66,6 @@ The signature covers the token headers of the repository authentication and the 
 (`aether.transport.http.headers`) whose name starts with `x-amz-`, such as `x-amz-meta-*`, or is `Content-MD5`;
 other configured headers are sent but not signed. Headers the signer sets itself, namely `Authorization`, `x-amz-date`,
 `x-amz-content-sha256` and `x-amz-security-token`, cannot be configured or used as token headers: the transport
-refuses to start with an error that names the repository and the header, never its value. The MinIO transporter above offers the same through dedicated
-`minio+https` and `s3+https` URLs and an SDK client.
+refuses to start with an error that names the repository and the header, never its value.
+
+The MinIO transporter above offers the same through dedicated `minio+https` and `s3+https` URLs and an SDK client.
