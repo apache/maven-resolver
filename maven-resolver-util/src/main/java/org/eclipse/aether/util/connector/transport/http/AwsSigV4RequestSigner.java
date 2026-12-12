@@ -49,8 +49,8 @@ import static java.util.Objects.requireNonNull;
  * {@code UNSIGNED-PAYLOAD}, which S3 accepts and which keeps the transports from reading uploads twice; the
  * signed headers are {@code host}, {@code x-amz-date}, {@code x-amz-content-sha256} and, with a session token,
  * {@code x-amz-security-token}, plus the headers the transport passes to {@link #sign(String, URI, Map)}. Each path segment is percent-decoded and then encoded exactly once, which is what
- * S3 requires, and the path is not normalized. The query string is signed as sent, sorted but not decoded and
- * re-encoded, so this signer is meant for S3 and S3-compatible stores, not for services that double-encode the
+ * S3 requires, and the path is not normalized. Query parameter names and values are decoded and encoded the same
+ * way, then sorted. This signer is meant for S3 and S3-compatible stores, not for services that double-encode the
  * path.
  *
  * @since 2.0.28
@@ -272,29 +272,28 @@ public final class AwsSigV4RequestSigner implements HttpRequestSigner {
         return value.trim().replaceAll("\\s+", " ");
     }
 
-    private static String decode(String segment) {
-        if (segment.indexOf('%') < 0) {
-            return segment;
+    /**
+     * Percent-decodes over the UTF-8 bytes of the value, so literal non-ASCII characters, supplementary ones included,
+     * survive next to escapes; a malformed escape is kept as is.
+     */
+    private static String decode(String value) {
+        if (value.indexOf('%') < 0) {
+            return value;
         }
-        byte[] out = new byte[segment.length()];
+        byte[] in = value.getBytes(StandardCharsets.UTF_8);
+        byte[] out = new byte[in.length];
         int n = 0;
-        for (int i = 0; i < segment.length(); i++) {
-            char c = segment.charAt(i);
-            if (c == '%' && i + 2 < segment.length()) {
-                int hi = Character.digit(segment.charAt(i + 1), 16);
-                int lo = Character.digit(segment.charAt(i + 2), 16);
+        for (int i = 0; i < in.length; i++) {
+            if (in[i] == '%' && i + 2 < in.length) {
+                int hi = Character.digit(in[i + 1], 16);
+                int lo = Character.digit(in[i + 2], 16);
                 if (hi >= 0 && lo >= 0) {
                     out[n++] = (byte) ((hi << 4) + lo);
                     i += 2;
                     continue;
                 }
             }
-            byte[] bytes = String.valueOf(c).getBytes(StandardCharsets.UTF_8);
-            if (n + bytes.length > out.length) {
-                out = java.util.Arrays.copyOf(out, Math.max(out.length * 2, n + bytes.length));
-            }
-            System.arraycopy(bytes, 0, out, n, bytes.length);
-            n += bytes.length;
+            out[n++] = in[i];
         }
         return new String(out, 0, n, StandardCharsets.UTF_8);
     }
@@ -320,7 +319,11 @@ public final class AwsSigV4RequestSigner implements HttpRequestSigner {
         return out.toString();
     }
 
-    private static String canonicalQuery(URI uri) {
+    /**
+     * Each name and value is percent-decoded and encoded again the way S3 expects, then the parameters are sorted by
+     * encoded name and then by encoded value; a parameter without {@code =} has an empty value.
+     */
+    static String canonicalQuery(URI uri) {
         String query = uri.getRawQuery();
         if (query == null || query.isEmpty()) {
             return "";
@@ -328,10 +331,9 @@ public final class AwsSigV4RequestSigner implements HttpRequestSigner {
         List<String[]> parameters = new ArrayList<>();
         for (String parameter : query.split("&")) {
             int eq = parameter.indexOf('=');
-            parameters.add(
-                    eq >= 0
-                            ? new String[] {parameter.substring(0, eq), parameter.substring(eq + 1)}
-                            : new String[] {parameter, ""});
+            String name = eq >= 0 ? parameter.substring(0, eq) : parameter;
+            String value = eq >= 0 ? parameter.substring(eq + 1) : "";
+            parameters.add(new String[] {encodeSegment(decode(name)), encodeSegment(decode(value))});
         }
         parameters.sort((a, b) -> {
             int c = a[0].compareTo(b[0]);

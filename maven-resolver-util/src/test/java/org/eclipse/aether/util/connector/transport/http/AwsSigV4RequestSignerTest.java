@@ -158,6 +158,34 @@ class AwsSigV4RequestSignerTest {
     }
 
     @Test
+    void literalNonAsciiNextToEscapesIsEncodedFromItsUtf8Bytes() {
+        assertEquals(
+                "/%C3%A9%C3%A9%C3%A9%20",
+                AwsSigV4RequestSigner.canonicalPath(URI.create("https://h/\u00e9\u00e9\u00e9%20")));
+        assertEquals(
+                "/%F0%9F%98%80%20file",
+                AwsSigV4RequestSigner.canonicalPath(URI.create("https://h/\ud83d\ude00%20file")));
+        assertEquals("/a%25zz", AwsSigV4RequestSigner.canonicalPath(URI.create("https://h/a%25zz")));
+    }
+
+    @Test
+    void queryIsDecodedEncodedAndSorted() {
+        assertEquals("versionId=a%2Fb", AwsSigV4RequestSigner.canonicalQuery(URI.create("https://h/k?versionId=a/b")));
+        assertEquals("p=%2A%2F", AwsSigV4RequestSigner.canonicalQuery(URI.create("https://h/k?p=%2a%2f")));
+        assertEquals("a=1&a=2&b=", AwsSigV4RequestSigner.canonicalQuery(URI.create("https://h/k?b&a=2&a=1")));
+        assertEquals("a=&b=x%20y", AwsSigV4RequestSigner.canonicalQuery(URI.create("https://h/k?b=x%20y&a=")));
+        assertEquals("", AwsSigV4RequestSigner.canonicalQuery(URI.create("https://h/k")));
+        String canonical = signer("us-east-1", null)
+                .sign("GET", URI.create("https://h/k?versionId=a%2Fb&acl"), Collections.emptyMap())
+                .get("Authorization");
+        assertEquals(
+                canonical,
+                signer("us-east-1", null)
+                        .sign("GET", URI.create("https://h/k?acl=&versionId=a/b"), Collections.emptyMap())
+                        .get("Authorization"));
+    }
+
+    @Test
     void putOnNonDefaultHttpsPort() {
         Map<String, String> headers = signer("us-east-1", null)
                 .sign("PUT", URI.create("https://host.example:8443/bucket/prefix/a.jar"), Collections.emptyMap());
