@@ -23,6 +23,7 @@ import javax.servlet.http.HttpServletResponse;
 
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.IOException;
 import java.lang.reflect.Method;
 import java.net.ConnectException;
 import java.net.ServerSocket;
@@ -723,6 +724,53 @@ public class HttpTransporterTest {
                 .build();
         newTransporter(httpServer.getHttpUrl());
         transporter.peek(new PeekTask(URI.create("redirect/file.txt")));
+    }
+
+    @Test
+    public void testRedirectFromHttpsToHttpIsRefused() throws Exception {
+        httpServer.addSslConnector();
+        newTransporter(httpServer.getHttpsUrl());
+        IOException e = assertThrows(
+                IOException.class, () -> transporter.peek(new PeekTask(URI.create("redirect/file.txt?scheme=http"))));
+        assertTrue(hasMessage(e, ResolverRedirectStrategy.CONFIG_PROP_FOLLOW_INSECURE_REDIRECTS), String.valueOf(e));
+        assertTrue(httpServer.getLogEntries().stream().noneMatch(entry -> entry.path.startsWith("/repo/")));
+    }
+
+    @Test
+    public void testRedirectFromHttpsToHttpsIsFollowed() throws Exception {
+        httpServer.addSslConnector();
+        newTransporter(httpServer.getHttpsUrl());
+        transporter.peek(new PeekTask(URI.create("redirect/file.txt?scheme=https")));
+    }
+
+    @Test
+    public void testRedirectFromHttpToHttpIsFollowed() throws Exception {
+        transporter.peek(new PeekTask(URI.create("redirect/file.txt?scheme=http")));
+    }
+
+    @Test
+    public void testRedirectFromHttpsToHttpFollowedWhenAllowed() throws Exception {
+        httpServer.addSslConnector();
+        session.setConfigProperty(ResolverRedirectStrategy.CONFIG_PROP_FOLLOW_INSECURE_REDIRECTS, true);
+        newTransporter(httpServer.getHttpsUrl());
+        transporter.peek(new PeekTask(URI.create("redirect/file.txt?scheme=http")));
+    }
+
+    @Test
+    public void testRedirectFromHttpsToHttpFollowedWhenAllowedForRepository() throws Exception {
+        httpServer.addSslConnector();
+        session.setConfigProperty(ResolverRedirectStrategy.CONFIG_PROP_FOLLOW_INSECURE_REDIRECTS + ".test", true);
+        newTransporter(httpServer.getHttpsUrl());
+        transporter.peek(new PeekTask(URI.create("redirect/file.txt?scheme=http")));
+    }
+
+    private static boolean hasMessage(Throwable t, String fragment) {
+        for (; t != null; t = t.getCause()) {
+            if (t.getMessage() != null && t.getMessage().contains(fragment)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Test
