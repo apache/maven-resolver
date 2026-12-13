@@ -37,6 +37,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -128,7 +129,7 @@ public class HttpServer {
          */
         public Map<String, String> getResponseHeaders() {
             try {
-                if (!responseHeadersAvailableSignal.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                if (!responseHeadersAvailableSignal.await(30, TimeUnit.SECONDS)) {
                     throw new IllegalStateException("Timeout waiting for response headers to be available");
                 }
             } catch (InterruptedException e) {
@@ -595,9 +596,7 @@ public class HttpServer {
             }
 
             // Build new URI with modified path
-            return org.eclipse.jetty.http.HttpURI.build(originalURI)
-                    .path(newPath.toString())
-                    .asImmutable();
+            return HttpURI.build(originalURI).path(newPath.toString()).asImmutable();
         }
 
         @Override

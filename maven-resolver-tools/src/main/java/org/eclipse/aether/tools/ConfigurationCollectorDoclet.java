@@ -60,6 +60,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
+import java.util.function.Consumer;
 
 import com.sun.source.doctree.DeprecatedTree;
 import com.sun.source.doctree.DocCommentTree;
@@ -399,7 +400,7 @@ public class ConfigurationCollectorDoclet implements Doclet {
             return getDeprecated(element.getEnclosingElement());
         }
         Optional<? extends DocTree> deprecatedTag = path.getDocComment().getBlockTags().stream()
-                .filter(t -> com.sun.source.doctree.DocTree.Kind.DEPRECATED == t.getKind())
+                .filter(t -> DocTree.Kind.DEPRECATED == t.getKind())
                 .findFirst();
         if (deprecatedTag.isPresent()) {
             return Optional.of(renderContent(DocTreePath.getPath(path, deprecatedTag.get()), RenderMode.HTML, true));
@@ -427,7 +428,7 @@ public class ConfigurationCollectorDoclet implements Doclet {
         Objects.requireNonNull(path, "path must not be null");
 
         return path.getDocComment().getBlockTags().stream()
-                .filter(t -> com.sun.source.doctree.DocTree.Kind.SEE == t.getKind())
+                .filter(t -> DocTree.Kind.SEE == t.getKind())
                 .map(seeTag -> renderContent(DocTreePath.getPath(path, seeTag), RenderMode.HTML, true))
                 .toList();
     }
@@ -1241,13 +1242,9 @@ public class ConfigurationCollectorDoclet implements Doclet {
         private final List<String> names;
         private final String description;
         private final String parameters;
-        private final java.util.function.Consumer<String> processor;
+        private final Consumer<String> processor;
 
-        SingleArgumentOption(
-                List<String> names,
-                String description,
-                String parameters,
-                java.util.function.Consumer<String> processor) {
+        SingleArgumentOption(List<String> names, String description, String parameters, Consumer<String> processor) {
             this.names = names;
             this.description = description;
             this.parameters = parameters;
