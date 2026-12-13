@@ -20,8 +20,8 @@ package org.eclipse.aether.internal.impl;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.PrintStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -101,8 +101,9 @@ public class DefaultUpdateCheckManagerTest {
 
     @AfterEach
     void teardown() throws Exception {
-        new File(metadata.getPath().toFile().getParent(), "resolver-status.properties").delete();
-        new File(artifact.getPath().toFile().getPath() + ".lastUpdated").delete();
+        Files.deleteIfExists(metadata.getPath().resolveSibling("resolver-status.properties"));
+        Files.deleteIfExists(
+                artifact.getPath().resolveSibling(artifact.getPath().getFileName() + ".lastUpdated"));
         metadata.getPath().toFile().delete();
         artifact.getPath().toFile().delete();
         TestFileUtils.deleteFile(new File(new URI(repository.getUrl())));
@@ -189,7 +190,7 @@ public class DefaultUpdateCheckManagerTest {
         manager.touchArtifact(session, success);
         assertTrue(touchFile.exists());
         Properties props = new Properties();
-        try (FileInputStream fis = new FileInputStream(touchFile)) {
+        try (InputStream fis = Files.newInputStream(touchFile.toPath())) {
             props.load(fis);
         }
         assertEquals("some error", props.getProperty("file:///other-repo/.error"));

@@ -18,7 +18,7 @@
  */
 package org.eclipse.aether.supplier;
 
-import java.io.File;
+import java.nio.file.Paths;
 import java.util.Collections;
 import java.util.List;
 
@@ -46,7 +46,7 @@ public class RepositorySystemSupplierTest {
         try (RepositorySystem system = new RepositorySystemSupplier().get();
                 CloseableSession session = new SessionBuilderSupplier(system, Maven3ScopeManagerConfiguration.INSTANCE)
                         .get()
-                        .withLocalRepositoryBaseDirectories(new File("target/local-repo").toPath())
+                        .withLocalRepositoryBaseDirectories(Paths.get("target/local-repo"))
                         .build()) {
             Artifact artifact = new DefaultArtifact("org.apache.maven.resolver:maven-resolver-util:[0,)");
             VersionRangeRequest rangeRequest = new VersionRangeRequest();
@@ -68,7 +68,7 @@ public class RepositorySystemSupplierTest {
         try (RepositorySystem system = new RepositorySystemSupplier().get();
                 CloseableSession session = new SessionBuilderSupplier(system, Maven3ScopeManagerConfiguration.INSTANCE)
                         .get()
-                        .withLocalRepositoryBaseDirectories(new File("target/local-repo").toPath())
+                        .withLocalRepositoryBaseDirectories(Paths.get("target/local-repo"))
                         .build()) {
             CollectRequest collectRequest = new CollectRequest();
             collectRequest.setResolutionScope(session.getScopeManager()
