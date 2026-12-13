@@ -60,6 +60,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -496,7 +497,10 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
     }
 
     private static Function<String, String> headerGetter(HttpResponse<?> response) {
-        return s -> response.headers().firstValue(s).orElse(null);
+        return s -> {
+            List<String> values = response.headers().allValues(s);
+            return values.isEmpty() ? null : String.join(",", values);
+        };
     }
 
     private void closeBody(HttpResponse<InputStream> streamHttpResponse) throws IOException {

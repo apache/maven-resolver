@@ -36,6 +36,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.StringJoiner;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.IntPredicate;
@@ -799,8 +800,15 @@ final class ApacheTransporter extends AbstractTransporter implements HttpTranspo
 
     private static Function<String, String> headerGetter(CloseableHttpResponse closeableHttpResponse) {
         return s -> {
-            Header header = closeableHttpResponse.getFirstHeader(s);
-            return header != null ? header.getValue() : null;
+            Header[] headers = closeableHttpResponse.getHeaders(s);
+            if (headers.length == 0) {
+                return null;
+            }
+            StringJoiner values = new StringJoiner(",");
+            for (Header header : headers) {
+                values.add(header.getValue());
+            }
+            return values.toString();
         };
     }
 

@@ -22,6 +22,8 @@ import javax.inject.Named;
 import javax.inject.Singleton;
 
 import java.util.Arrays;
+import java.util.Base64;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +32,7 @@ import java.util.function.Function;
 import org.eclipse.aether.internal.impl.checksum.Md5ChecksumAlgorithmFactory;
 import org.eclipse.aether.internal.impl.checksum.Sha1ChecksumAlgorithmFactory;
 import org.eclipse.aether.spi.connector.transport.http.ChecksumExtractorStrategy;
+import org.eclipse.aether.util.StringDigestUtil;
 
 /**
  * Generic checksum extractor that goes for "X-" headers.
@@ -51,6 +54,15 @@ public final class XChecksumExtractor extends ChecksumExtractorStrategy {
             // AWS S3 style: x-amz-meta-checksum-sha1: c74edb60ca2a0b57ef88d9a7da28f591e3d4ce7b
             "x-amz-meta-checksum-");
 
+    /**
+     * Google Cloud Storage system header, one hash per element: {@code x-goog-hash: crc32c=n03x6A==, md5=Ojk9c3dh...}.
+     * Values are base64 encoded. The header is repeated once per hash type, so the value read here is the
+     * comma-separated combination of all its lines.
+     */
+    private static final String GOOG_HASH = "x-goog-hash";
+
+    private static final String GOOG_HASH_MD5 = "md5=";
+
     @Override
     public Map<String, String> extractChecksums(Function<String, String> headerGetter) {
         for (String headerPrefix : HEADER_PREFIXES) {
@@ -59,19 +71,52 @@ public final class XChecksumExtractor extends ChecksumExtractorStrategy {
                 return result;
             }
         }
+        return extractGoogHash(headerGetter.apply(GOOG_HASH));
+    }
+
+    private static Map<String, String> extractGoogHash(String value) {
+        if (value == null) {
+            return null;
+        }
+        for (String element : value.split(",")) {
+            String hash = element.trim();
+            if (hash.regionMatches(true, 0, GOOG_HASH_MD5, 0, GOOG_HASH_MD5.length())) {
+                try {
+                    byte[] md5 = Base64.getDecoder().decode(hash.substring(GOOG_HASH_MD5.length()));
+                    if (md5.length == 16) {
+                        return Collections.singletonMap(
+                                Md5ChecksumAlgorithmFactory.NAME, StringDigestUtil.toHexString(md5));
+                    }
+                } catch (IllegalArgumentException e) {
+                    // not base64: ignore the element
+                }
+            }
+        }
         return null;
     }
 
     private static Map<String, String> extractChecksums(Function<String, String> headerGetter, String headerPrefix) {
         HashMap<String, String> result = new HashMap<>();
-        String value = headerGetter.apply(headerPrefix + "sha1");
+        String value = firstElement(headerGetter.apply(headerPrefix + "sha1"));
         if (value != null) {
             result.put(Sha1ChecksumAlgorithmFactory.NAME, value);
         }
-        value = headerGetter.apply(headerPrefix + "md5");
+        value = firstElement(headerGetter.apply(headerPrefix + "md5"));
         if (value != null) {
             result.put(Md5ChecksumAlgorithmFactory.NAME, value);
         }
         return result;
+    }
+
+    /**
+     * These headers carry a single value, but a repeated header arrives comma-joined: keep the first value, as
+     * transports did before joining.
+     */
+    private static String firstElement(String value) {
+        if (value == null) {
+            return null;
+        }
+        int comma = value.indexOf(',');
+        return comma < 0 ? value : value.substring(0, comma).trim();
     }
 }

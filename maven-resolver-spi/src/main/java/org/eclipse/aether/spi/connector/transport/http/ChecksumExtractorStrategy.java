@@ -30,8 +30,9 @@ public abstract class ChecksumExtractorStrategy {
     /**
      * Extract checksums using given getter, if possible, or {@code null}.
      * <p>
-     * The supplied {@code headerGetter} function should provide access to given transport response HTTP Headers in
-     * some common way, like for example returning first header value, or {@code null} if header not present.
+     * The supplied {@code headerGetter} function should provide access to given transport response HTTP Headers,
+     * matching header names case-insensitively, and returning {@code null} if header not present. A header that
+     * appears on several lines should be returned as one comma-separated value, as RFC 9110 section 5.3 allows.
      *
      * @param headerGetter A function that provides access to response HTTP Headers, never {@code null}.
      * @return Map of extracted checksums, or {@code null} if none extracted.
