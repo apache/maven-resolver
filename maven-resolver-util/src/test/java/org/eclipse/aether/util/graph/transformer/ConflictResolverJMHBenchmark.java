@@ -21,7 +21,9 @@ package org.eclipse.aether.util.graph.transformer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import org.eclipse.aether.RepositoryException;
@@ -289,12 +291,12 @@ public class ConflictResolverJMHBenchmark {
 
     private static int countDistinctVersions(DependencyNode node, String artifactId) {
         // BFS/DFS to count distinct versions of the given artifactId in the resolved graph
-        java.util.Set<String> versions = new java.util.HashSet<>();
+        Set<String> versions = new HashSet<>();
         collectVersions(node, artifactId, versions);
         return versions.size();
     }
 
-    private static void collectVersions(DependencyNode node, String artifactId, java.util.Set<String> versions) {
+    private static void collectVersions(DependencyNode node, String artifactId, Set<String> versions) {
         if (node.getArtifact() != null
                 && artifactId.equals(node.getArtifact().getArtifactId())
                 && node.getData().get(ConflictResolver.NODE_DATA_WINNER) == null) {

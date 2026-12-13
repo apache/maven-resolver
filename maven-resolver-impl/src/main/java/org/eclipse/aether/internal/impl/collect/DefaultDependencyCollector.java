@@ -30,6 +30,7 @@ import org.eclipse.aether.collection.CollectRequest;
 import org.eclipse.aether.collection.CollectResult;
 import org.eclipse.aether.collection.DependencyCollectionException;
 import org.eclipse.aether.impl.DependencyCollector;
+import org.eclipse.aether.internal.impl.collect.bf.BfDependencyCollector;
 import org.eclipse.aether.util.ConfigUtils;
 
 import static java.util.Objects.requireNonNull;
@@ -57,8 +58,7 @@ public class DefaultDependencyCollector implements DependencyCollector {
      */
     public static final String CONFIG_PROP_COLLECTOR_IMPL = CONFIG_PROPS_PREFIX + "impl";
 
-    public static final String DEFAULT_COLLECTOR_IMPL =
-            org.eclipse.aether.internal.impl.collect.bf.BfDependencyCollector.NAME;
+    public static final String DEFAULT_COLLECTOR_IMPL = BfDependencyCollector.NAME;
 
     private final Map<String, DependencyCollectorDelegate> delegates;
 
