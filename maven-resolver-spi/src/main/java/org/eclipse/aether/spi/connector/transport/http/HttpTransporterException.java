@@ -18,6 +18,8 @@
  */
 package org.eclipse.aether.spi.connector.transport.http;
 
+import java.util.Optional;
+
 import org.eclipse.aether.DebugMessageSupplier;
 
 /**
@@ -70,11 +72,11 @@ public class HttpTransporterException extends Exception implements DebugMessageS
 
     /**
      * Returns a short extract of the response body, if available.
-     * @return A short extract of the response body, or {@code null} if not available.
+     * @return A short extract of the response body, or {@link Optional#empty()} if not available.
      * @since 2.0.26
      */
     @Override
-    public String getDebugMessage() {
-        return bodyExtract != null ? "Response body: " + bodyExtract : "";
+    public Optional<String> getDebugMessage() {
+        return bodyExtract != null ? Optional.of("Response body: " + bodyExtract) : Optional.empty();
     }
 }

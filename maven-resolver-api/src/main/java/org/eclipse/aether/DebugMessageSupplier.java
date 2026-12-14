@@ -18,6 +18,8 @@
  */
 package org.eclipse.aether;
 
+import java.util.Optional;
+
 /**
  * Supplies a debug message.
  * Usually used together with a {@link Throwable} to provide additional information about the error.
@@ -31,7 +33,7 @@ public interface DebugMessageSupplier {
      * If implemented by a {@link Throwable}, this message should be used in addition to {@link Throwable#getMessage()} to provide more context.
      * However, this should only be logged in debug mode, as it may contain otherwise too verbose information.
      *
-     * @return The debug message, may be empty, but never {@code null}.
+     * @return The optional debug message. Returns {@link Optional#empty()} if no debug message is available.
      */
-    String getDebugMessage();
+    Optional<String> getDebugMessage();
 }

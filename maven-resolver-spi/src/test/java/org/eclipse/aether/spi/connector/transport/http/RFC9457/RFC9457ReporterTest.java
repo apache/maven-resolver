@@ -23,6 +23,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Optional;
 
 import org.eclipse.aether.spi.connector.transport.http.HttpTransporterException;
 import org.junit.jupiter.api.Test;
@@ -118,7 +119,7 @@ class RFC9457ReporterTest {
         HttpTransporterException exception =
                 assertThrows(HttpTransporterException.class, () -> reporter.generateException("{ this is not json"));
         assertEquals("HTTP Status: 404 (Not Found)", exception.getMessage());
-        assertEquals("Response body: { this is not json", exception.getDebugMessage());
+        assertEquals(Optional.of("Response body: { this is not json"), exception.getDebugMessage());
     }
 
     @Test
@@ -147,7 +148,7 @@ class RFC9457ReporterTest {
                 HttpTransporterException.class, () -> reporter.generateException("{\"title\":\"ignored\"}"));
         assertFalse(exception instanceof HttpRFC9457Exception);
         assertEquals("HTTP Status: 404 (Not Found)", exception.getMessage());
-        assertEquals("Response body: {\"title\":\"ignored\"}", exception.getDebugMessage());
+        assertEquals(Optional.of("Response body: {\"title\":\"ignored\"}"), exception.getDebugMessage());
     }
 
     @Test

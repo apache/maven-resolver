@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import org.eclipse.aether.DebugMessageSupplier;
 import org.eclipse.aether.RepositoryException;
@@ -225,10 +226,11 @@ public class ArtifactResolutionException extends RepositoryException implements 
     }
 
     @Override
-    public String getDebugMessage() {
-        if (getCause() instanceof DebugMessageSupplier) {
-            return ((DebugMessageSupplier) getCause()).getDebugMessage();
+    public Optional<String> getDebugMessage() {
+        Throwable cause = getCause();
+        if (cause instanceof DebugMessageSupplier) {
+            return ((DebugMessageSupplier) cause).getDebugMessage();
         }
-        return "";
+        return Optional.empty();
     }
 }

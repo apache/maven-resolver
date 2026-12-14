@@ -18,6 +18,8 @@
  */
 package org.eclipse.aether.transfer;
 
+import java.util.Optional;
+
 import org.eclipse.aether.DebugMessageSupplier;
 import org.eclipse.aether.RepositoryException;
 import org.eclipse.aether.artifact.Artifact;
@@ -131,11 +133,11 @@ public class ArtifactTransferException extends RepositoryException implements De
     }
 
     @Override
-    public String getDebugMessage() {
-        if (getCause() instanceof DebugMessageSupplier) {
-            return ((DebugMessageSupplier) getCause()).getDebugMessage();
-        } else {
-            return "";
+    public Optional<String> getDebugMessage() {
+        Throwable cause = getCause();
+        if (cause instanceof DebugMessageSupplier) {
+            return ((DebugMessageSupplier) cause).getDebugMessage();
         }
+        return Optional.empty();
     }
 }
