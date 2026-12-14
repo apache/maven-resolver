@@ -832,7 +832,7 @@ public final class ConfigurationProperties {
      * improve performance.
      * To disable capturing of RFC 9457 error responses, set {@link #HTTP_SEND_RFC9457_ACCEPT} to {@code false}.
      *
-     * @since 2.0.27
+     * @since 2.0.28
      * @configurationSource {@link RepositorySystemSession#getConfigProperties()}
      * @configurationType {@link java.lang.Boolean}
      * @configurationDefaultValue {@link #DEFAULT_HTTP_CAPTURE_RESPONSE_BODY_FOR_ERRORS}
@@ -841,6 +841,11 @@ public final class ConfigurationProperties {
     public static final String HTTP_CAPTURE_RESPONSE_BODY_FOR_ERRORS =
             PREFIX_TRANSPORT_HTTP + "captureResponseBodyForErrors";
 
+    /**
+     * Default value for {@link #HTTP_CAPTURE_RESPONSE_BODY_FOR_ERRORS}: {@value}.
+     *
+     * @since 2.0.28
+     */
     public static final boolean DEFAULT_HTTP_CAPTURE_RESPONSE_BODY_FOR_ERRORS = false;
 
     private ConfigurationProperties() {

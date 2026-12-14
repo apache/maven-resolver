@@ -643,7 +643,7 @@ public final class HttpTransporterUtils {
     /**
      * Getter for {@link ConfigurationProperties#HTTP_CAPTURE_RESPONSE_BODY_FOR_ERRORS}.
      *
-     * @since 2.0.27
+     * @since 2.0.28
      */
     public static boolean getCaptureResponseBodyForErrors(RepositorySystemSession session) {
         return ConfigUtils.getBoolean(

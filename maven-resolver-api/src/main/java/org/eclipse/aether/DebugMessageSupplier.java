@@ -24,7 +24,7 @@ import java.util.Optional;
  * Supplies a debug message.
  * Usually used together with a {@link Throwable} to provide additional information about the error.
  *
- * @since 2.0.26
+ * @since 2.0.28
  */
 @FunctionalInterface
 public interface DebugMessageSupplier {

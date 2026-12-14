@@ -171,6 +171,14 @@ class RFC9457ReporterTest {
                 StandardCharsets.US_ASCII,
                 RFC9457Reporter.extractCharsetFromContentType(
                         "application/xml;charset=ASCII", StandardCharsets.US_ASCII));
+        assertEquals(
+                StandardCharsets.ISO_8859_1,
+                RFC9457Reporter.extractCharsetFromContentType(
+                        "text/plain; charset=\"ISO-8859-1\"", StandardCharsets.UTF_8));
+        assertEquals(
+                StandardCharsets.UTF_8,
+                RFC9457Reporter.extractCharsetFromContentType(
+                        "text/plain; charset=UTF-8; format=flowed", StandardCharsets.US_ASCII));
     }
 
     @Test

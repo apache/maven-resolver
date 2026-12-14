@@ -86,15 +86,16 @@ public class MetadataNotFoundException extends MetadataTransferException {
     }
 
     /**
-     * Creates a new exception with the specified metadata, repository and root cause.
+     * Creates an exception with the specified metadata, repository and root cause.
      *
      * @param metadata The missing metadata, may be {@code null}.
      * @param repository The involved remote repository, may be {@code null}.
      * @param cause The exception that caused this one, may be {@code null}.
-     * @since 2.0.26
+     * @return The new exception.
+     * @since 2.0.28
      */
-    public MetadataNotFoundException(Metadata metadata, RemoteRepository repository, Throwable cause) {
-        super(metadata, repository, getMessage(metadata, repository), cause);
+    public static MetadataNotFoundException fromCause(Metadata metadata, RemoteRepository repository, Throwable cause) {
+        return new MetadataNotFoundException(metadata, repository, getMessage(metadata, repository), cause);
     }
 
     private static String getMessage(Metadata metadata, ArtifactRepository repository) {

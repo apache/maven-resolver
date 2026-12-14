@@ -39,6 +39,13 @@ public class HttpTransporterException extends Exception implements DebugMessageS
         this.bodyExtract = null;
     }
 
+    /**
+     * Creates an exception for an HTTP response with a status code and reason phrase.
+     *
+     * @param statusCode The HTTP status code.
+     * @param reasonPhrase The HTTP reason phrase, may be {@code null}.
+     * @since 2.0.28
+     */
     public HttpTransporterException(int statusCode, String reasonPhrase) {
         super(buildMessage(statusCode, reasonPhrase));
         this.statusCode = statusCode;
@@ -46,6 +53,14 @@ public class HttpTransporterException extends Exception implements DebugMessageS
         this.bodyExtract = null;
     }
 
+    /**
+     * Creates an exception for an HTTP response with a status code, reason phrase and body extract.
+     *
+     * @param statusCode The HTTP status code.
+     * @param reasonPhrase The HTTP reason phrase, may be {@code null}.
+     * @param bodyExtract A short extract of the response body, may be {@code null}.
+     * @since 2.0.28
+     */
     public HttpTransporterException(int statusCode, String reasonPhrase, String bodyExtract) {
         super(buildMessage(statusCode, reasonPhrase));
         this.statusCode = statusCode;
@@ -64,7 +79,7 @@ public class HttpTransporterException extends Exception implements DebugMessageS
     /**
      * Returns the reason phrase of the response, if available.
      * @return The reason phrase of the response, or {@code null} if not available.
-     * @since 2.0.26
+     * @since 2.0.28
      */
     public String getReasonPhrase() {
         return reasonPhrase;
@@ -73,7 +88,7 @@ public class HttpTransporterException extends Exception implements DebugMessageS
     /**
      * Returns a short extract of the response body, if available.
      * @return A short extract of the response body, or {@link Optional#empty()} if not available.
-     * @since 2.0.26
+     * @since 2.0.28
      */
     @Override
     public Optional<String> getDebugMessage() {

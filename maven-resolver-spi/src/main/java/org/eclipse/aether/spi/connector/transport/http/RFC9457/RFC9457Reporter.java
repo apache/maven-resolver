@@ -30,8 +30,11 @@ import java.util.Locale;
 import org.eclipse.aether.spi.connector.transport.http.HttpTransporterException;
 
 /**
- * A reporter for RFC 9457 messages with falling back to just reporting the status code, reason phrase and a body extract if the response is not a RFC 9457 message.
- * It relies on exception {@link HttpRFC9457Exception} to report RFC 9457 messages and {@link HttpTransporterException} to report non RFC 9457 messages
+ * A reporter for RFC 9457 messages. If the response is not an RFC 9457 message,
+ * it reports the status code, reason phrase and, when enabled, a body extract.
+ * It relies on {@link HttpRFC9457Exception} for RFC 9457 messages and
+ * {@link HttpTransporterException} for other messages.
+ *
  * RFC 9457 is a standard for reporting problems in HTTP responses as a JSON object.
  * There are members specified in the RFC but none of those appear to be required,
  * see <a href=https://www.rfc-editor.org/rfc/rfc9457#section-3-7>rfc9457 section 3.7</a>.
@@ -60,7 +63,9 @@ public abstract class RFC9457Reporter<T, R> {
     /**
      * Creates a new reporter.
      *
-     * @param captureResponseBody Whether to capture the response body for non-RFC 9457 messages. If false, the exception will not contain the body extract.
+     * @param captureResponseBody Whether to capture the response body for non-RFC 9457 messages.
+     *                            If false, the exception will not contain the body extract.
+     * @since 2.0.28
      */
     protected RFC9457Reporter(boolean captureResponseBody) {
         this.captureResponseBody = captureResponseBody;
@@ -69,8 +74,9 @@ public abstract class RFC9457Reporter<T, R> {
     /**
      * Returns the content type of the response, or {@code null} if not available.
      * @param response The response to get the content type from.
-     * @return The content type of the response, or {@code null} if not available, this should include optional parameters like charset.
-     * @since 2.0.26
+     * @return The content type of the response, or {@code null} if not available.
+     *         When non-null, this may include parameters such as {@code charset}.
+     * @since 2.0.28
      */
     protected abstract String getContentType(T response);
 
@@ -103,8 +109,10 @@ public abstract class RFC9457Reporter<T, R> {
      *
      * @param is The stream to read the body from, must not be {@code null}.
      * @param contentType The content type of the body, may be {@code null} if unknown.
-     * @return The body as UTF-8 string, truncated to {@link #MAX_BODY_BYTES} bytes, never {@code null}.
+     * @return The body decoded using the content-type charset (default UTF-8),
+     *         truncated to {@link #MAX_BODY_BYTES} bytes, never {@code null}.
      * @throws IOException If reading the stream fails.
+     * @since 2.0.28
      */
     protected static String readBody(InputStream is, String contentType) throws IOException {
         // The RFC 9457 content type is always UTF-8, but the server may lie and send a different charset.
@@ -247,6 +255,7 @@ public abstract class RFC9457Reporter<T, R> {
      * @param body The body string to generate the extract from (already supposed to be truncated to {@link #MAX_BODY_BYTES} bytes).
      * @param contentType The content type of the body, may be {@code null} if unknown.
      * @return The generated body extract.
+     * @since 2.0.28
      */
     public static String generateBodyExtract(String body, String contentType) {
         if (contentType == null) {
