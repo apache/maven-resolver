@@ -44,9 +44,11 @@ import java.util.stream.Collectors;
 
 import com.google.gson.Gson;
 import jakarta.servlet.http.HttpServletResponse;
+import org.eclipse.aether.internal.impl.checksum.Md5ChecksumAlgorithmFactory;
 import org.eclipse.aether.internal.impl.checksum.Sha1ChecksumAlgorithmFactory;
 import org.eclipse.aether.spi.connector.checksum.ChecksumAlgorithmHelper;
 import org.eclipse.aether.spi.connector.transport.http.RFC9457.RFC9457Payload;
+import org.eclipse.aether.util.StringDigestUtil;
 import org.eclipse.jetty.alpn.server.ALPNServerConnectionFactory;
 import org.eclipse.jetty.compression.server.CompressionConfig;
 import org.eclipse.jetty.compression.server.CompressionHandler;
@@ -159,7 +161,8 @@ public class HttpServer {
         NEXUS,
         XCHECKSUM,
         XCHECKSUM_GOOGLE,
-        XCHECKSUM_AMAZON
+        XCHECKSUM_AMAZON,
+        X_GOOG_HASH
     }
 
     private static final Logger LOGGER = LoggerFactory.getLogger(HttpServer.class);
@@ -749,6 +752,18 @@ public class HttpServer {
                     } else if (checksumHeader == ChecksumHeader.XCHECKSUM_AMAZON) {
                         response.getHeaders()
                                 .add("x-amz-meta-checksum-sha1", checksums.get(Sha1ChecksumAlgorithmFactory.NAME));
+                    } else if (checksumHeader == ChecksumHeader.X_GOOG_HASH) {
+                        // Google Cloud Storage: one line per hash, base64 encoded, MD5 not first
+                        String md5 = ChecksumAlgorithmHelper.calculate(
+                                        file, Collections.singletonList(new Md5ChecksumAlgorithmFactory()))
+                                .get(Md5ChecksumAlgorithmFactory.NAME);
+                        response.getHeaders().add("x-goog-hash", "crc32c=8IqFOQ==");
+                        response.getHeaders()
+                                .add(
+                                        "x-goog-hash",
+                                        "md5="
+                                                + Base64.getEncoder()
+                                                        .encodeToString(StringDigestUtil.fromHexString(md5)));
                     }
                 }
                 if (HttpMethod.HEAD.is(req.getMethod())) {
