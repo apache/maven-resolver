@@ -27,6 +27,8 @@ import java.util.List;
 
 import com.google.common.jimfs.Configuration;
 import com.google.common.jimfs.Jimfs;
+import org.apache.maven.resolver.examples.sisu.SisuRepositorySystemFactory;
+import org.apache.maven.resolver.examples.supplier.SupplierRepositorySystemFactory;
 import org.eclipse.aether.RepositorySystem;
 import org.eclipse.aether.RepositorySystemSession;
 import org.eclipse.aether.RepositorySystemSession.SessionBuilder;
@@ -68,10 +70,8 @@ public class Booter {
     public static RepositorySystem newRepositorySystem(final String factory) {
         System.out.println("Using factory: " + factory);
         return switch (factory) {
-            case FACTORY_SUPPLIER ->
-                org.apache.maven.resolver.examples.supplier.SupplierRepositorySystemFactory.newRepositorySystem();
-            case FACTORY_SISU ->
-                org.apache.maven.resolver.examples.sisu.SisuRepositorySystemFactory.newRepositorySystem();
+            case FACTORY_SUPPLIER -> SupplierRepositorySystemFactory.newRepositorySystem();
+            case FACTORY_SISU -> SisuRepositorySystemFactory.newRepositorySystem();
             default -> throw new IllegalArgumentException("Unknown factory: " + factory);
         };
     }

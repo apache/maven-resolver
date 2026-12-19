@@ -235,7 +235,7 @@ public class GenericVersionTest extends AbstractVersionTest {
                 versions.add(newVersion(UUID.nameUUIDFromBytes(bytes).toString()));
             }
             try {
-                Collections.sort(versions);
+                versions.sort(Comparator.naturalOrder());
             } catch (Exception e) {
                 e.printStackTrace(System.err);
                 System.err.println("The UUIDs used");

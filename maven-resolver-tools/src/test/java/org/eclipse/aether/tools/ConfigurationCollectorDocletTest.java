@@ -42,6 +42,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import picocli.CommandLine;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -331,17 +332,16 @@ class ConfigurationCollectorDocletTest {
                                 "<a href=\"apidocs/org.eclipse.aether.sample.module/module-summary.html\"><code>org.eclipse.aether.sample.module</code></a>"));
     }
 
-    static final class CapturingDiagnosticsListener<T extends JavaFileObject>
-            implements javax.tools.DiagnosticListener<T> {
-        private final javax.tools.Diagnostic.Kind threshold;
+    static final class CapturingDiagnosticsListener<T extends JavaFileObject> implements DiagnosticListener<T> {
+        private final Diagnostic.Kind threshold;
         private final Collection<Diagnostic<? extends JavaFileObject>> diagnostics = new ArrayList<>();
 
-        public CapturingDiagnosticsListener(javax.tools.Diagnostic.Kind threshold) {
+        public CapturingDiagnosticsListener(Diagnostic.Kind threshold) {
             this.threshold = threshold;
         }
 
         @Override
-        public void report(javax.tools.Diagnostic<? extends T> diagnostic) {
+        public void report(Diagnostic<? extends T> diagnostic) {
             if (diagnostic.getKind().compareTo(threshold) <= 0) {
                 diagnostics.add(diagnostic);
             }
@@ -352,8 +352,7 @@ class ConfigurationCollectorDocletTest {
         }
     }
 
-    static final class LoggingDiagnosticsListener<T extends JavaFileObject>
-            implements javax.tools.DiagnosticListener<T> {
+    static final class LoggingDiagnosticsListener<T extends JavaFileObject> implements DiagnosticListener<T> {
         private final Logger logger;
 
         public LoggingDiagnosticsListener(Logger logger) {
@@ -361,7 +360,7 @@ class ConfigurationCollectorDocletTest {
         }
 
         @Override
-        public void report(javax.tools.Diagnostic<? extends T> diagnostic) {
+        public void report(Diagnostic<? extends T> diagnostic) {
             switch (diagnostic.getKind()) {
                 case ERROR:
                     logger.error(diagnostic.getMessage(null));
@@ -385,14 +384,14 @@ class ConfigurationCollectorDocletTest {
     @Test
     void invalidMode() throws Exception {
         CapturingDiagnosticsListener<JavaFileObject> listener =
-                new CapturingDiagnosticsListener<>(javax.tools.Diagnostic.Kind.ERROR);
+                new CapturingDiagnosticsListener<>(Diagnostic.Kind.ERROR);
         StringWriter out = new StringWriter();
         assertFalse(
                 runDoclet(out, List.of(getSourceFile(FIXTURE, output.getParent())), output, "invalid-mode", listener));
         // check that the diagnostics contain an error message about the invalid mode
         Diagnostic<? extends JavaFileObject> diagnostic =
                 listener.getDiagnostics().iterator().next();
-        assertEquals(javax.tools.Diagnostic.Kind.ERROR, diagnostic.getKind());
+        assertEquals(Diagnostic.Kind.ERROR, diagnostic.getKind());
         // IAE thrown via Doclet.Option#parseOptions, which is caught and reported as a diagnostic
         String substring = "java.lang.IllegalArgumentException: Invalid mode: invalid-mode";
         assertTrue(
@@ -403,7 +402,7 @@ class ConfigurationCollectorDocletTest {
     @Test
     void invalidTaglets() throws Exception {
         CapturingDiagnosticsListener<JavaFileObject> listener =
-                new CapturingDiagnosticsListener<>(javax.tools.Diagnostic.Kind.ERROR);
+                new CapturingDiagnosticsListener<>(Diagnostic.Kind.ERROR);
         StringWriter out = new StringWriter();
         Path sourceFile = getSourceFile(INVALID_FIXTURE, output.getParent());
         assertFalse(runDoclet(out, List.of(sourceFile), output, "resolver", listener));
@@ -411,13 +410,13 @@ class ConfigurationCollectorDocletTest {
         Iterator<Diagnostic<? extends JavaFileObject>> iterator =
                 listener.getDiagnostics().iterator();
         Diagnostic<? extends JavaFileObject> diagnostic = iterator.next();
-        assertEquals(javax.tools.Diagnostic.Kind.ERROR, diagnostic.getKind());
+        assertEquals(Diagnostic.Kind.ERROR, diagnostic.getKind());
         assertEquals("Missing block tag @configurationType", diagnostic.getMessage(null));
         assertEquals(sourceFile.toString(), diagnostic.getSource().getName());
         assertEquals(30, diagnostic.getLineNumber());
         assertEquals(2, listener.getDiagnostics().size(), "expected two error diagnostics");
         diagnostic = iterator.next();
-        assertEquals(javax.tools.Diagnostic.Kind.ERROR, diagnostic.getKind());
+        assertEquals(Diagnostic.Kind.ERROR, diagnostic.getKind());
         assertEquals("No valid {@link ...} reference found in @configurationType", diagnostic.getMessage(null));
         assertEquals(sourceFile.toString(), diagnostic.getSource().getName());
         assertEquals(47, diagnostic.getLineNumber());
@@ -430,8 +429,7 @@ class ConfigurationCollectorDocletTest {
                 sourceFiles,
                 output,
                 null,
-                new LoggingDiagnosticsListener<>(
-                        org.slf4j.LoggerFactory.getLogger(ConfigurationCollectorDocletTest.class)),
+                new LoggingDiagnosticsListener<>(LoggerFactory.getLogger(ConfigurationCollectorDocletTest.class)),
                 additionalOptions);
     }
 

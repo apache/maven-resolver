@@ -20,6 +20,7 @@ package org.eclipse.aether.util.graph.visitor;
 
 import java.io.File;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
@@ -166,7 +167,7 @@ public class NodeListGeneratorTest {
             @Override
             public boolean visitEnter(DependencyNode node) {
                 node.setArtifact(node.getArtifact()
-                        .setPath(new File(node.getDependency().getArtifact().getArtifactId()).toPath()));
+                        .setPath(Paths.get(node.getDependency().getArtifact().getArtifactId())));
                 return true;
             }
 
@@ -213,7 +214,7 @@ public class NodeListGeneratorTest {
                 if (alternator.get()) {
                     String fileName = node.getDependency().getArtifact().getArtifactId();
                     fileNames.add(fileName);
-                    node.setArtifact(node.getArtifact().setPath(new File(fileName).toPath()));
+                    node.setArtifact(node.getArtifact().setPath(Paths.get(fileName)));
                 }
                 return true;
             }

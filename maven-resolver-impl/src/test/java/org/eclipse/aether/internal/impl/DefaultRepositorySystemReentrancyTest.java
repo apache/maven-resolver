@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.eclipse.aether.DefaultRepositorySystemSession;
 import org.eclipse.aether.RepositorySystemSession;
 import org.eclipse.aether.RequestTrace;
+import org.eclipse.aether.artifact.Artifact;
 import org.eclipse.aether.artifact.DefaultArtifact;
 import org.eclipse.aether.collection.CollectRequest;
 import org.eclipse.aether.collection.CollectResult;
@@ -66,7 +67,7 @@ public class DefaultRepositorySystemReentrancyTest {
      */
     private static final ValidatorFactory EXPRESSION_REJECTING_VALIDATOR_FACTORY = session -> new Validator() {
         @Override
-        public void validateArtifact(org.eclipse.aether.artifact.Artifact artifact) {
+        public void validateArtifact(Artifact artifact) {
             if (artifact.getVersion().contains("${")) {
                 throw new IllegalArgumentException("Uninterpolated expression in version: " + artifact.getVersion());
             }
@@ -87,7 +88,7 @@ public class DefaultRepositorySystemReentrancyTest {
         validationCount = new AtomicInteger(0);
         ValidatorFactory countingValidator = s -> new Validator() {
             @Override
-            public void validateArtifact(org.eclipse.aether.artifact.Artifact artifact) {
+            public void validateArtifact(Artifact artifact) {
                 validationCount.incrementAndGet();
             }
         };

@@ -19,6 +19,7 @@
 package org.apache.maven.resolver.examples;
 
 import java.io.File;
+import java.nio.file.Paths;
 
 import org.apache.maven.resolver.examples.util.Booter;
 import org.eclipse.aether.RepositorySystem;
@@ -48,10 +49,10 @@ public class DeployArtifacts {
                         .build()) {
             Artifact jarArtifact =
                     new DefaultArtifact("test", "org.apache.maven.aether.examples", "", "jar", "0.1-SNAPSHOT");
-            jarArtifact = jarArtifact.setPath(new File("src/main/data/demo.jar").toPath());
+            jarArtifact = jarArtifact.setPath(Paths.get("src/main/data/demo.jar"));
 
             Artifact pomArtifact = new SubArtifact(jarArtifact, "", "pom");
-            pomArtifact = pomArtifact.setPath(new File("pom.xml").toPath());
+            pomArtifact = pomArtifact.setPath(Paths.get("pom.xml"));
 
             RemoteRepository distRepo = new RemoteRepository.Builder(
                             "org.apache.maven.aether.examples",
