@@ -38,6 +38,19 @@ public class ArtifactNotFoundException extends ArtifactTransferException {
     }
 
     /**
+     * Creates an exception with the specified artifact, repository and root cause.
+     *
+     * @param artifact The missing artifact, may be {@code null}.
+     * @param repository The involved remote repository, may be {@code null}.
+     * @param cause The error that caused the resolution failure, may be {@code null}.
+     * @return The new exception.
+     * @since 2.0.28
+     */
+    public static ArtifactNotFoundException fromCause(Artifact artifact, RemoteRepository repository, Throwable cause) {
+        return new ArtifactNotFoundException(artifact, repository, getMessage(artifact, null, repository), cause);
+    }
+
+    /**
      * Creates a new exception with the specified system artifact and expected local path.
      *
      * @param artifact The missing artifact, may be {@code null}.
