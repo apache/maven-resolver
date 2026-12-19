@@ -375,17 +375,7 @@
           <groupId>com.github.siom79.japicmp</groupId>
           <artifactId>japicmp-maven-plugin</artifactId>
           <version>0.28.0</version>
-          <configuration>
-            <oldVersion>
-              <!-- We compare same module against 1.8.0 set as "baseline" -->
-              <dependency>
-                <groupId>${project.groupId}</groupId>
-                <artifactId>${project.artifactId}</artifactId>
-                <version>1.9.18</version>
-                <type>${project.packaging}</type>
-              </dependency>
-            </oldVersion>
-          </configuration>
+          <!-- always compare with latest release prior the project version (default, https://github.com/siom79/japicmp/blob/8c0382f5c77872f09a159c5601fb5693d6ce15ba/japicmp-maven-plugin/src/main/java/japicmp/maven/JApiCmpProcessor.java#L188) -->
           <executions>
             <execution>
               <id>default-source-cmp</id>
@@ -395,58 +385,6 @@
               <phase>verify</phase>
               <configuration>
                 <parameter>
-                  <excludes>
-                    <exclude>org.eclipse.aether.RepositoryCache</exclude>
-                    <exclude>org.eclipse.aether.RepositoryListener</exclude>
-                    <exclude>org.eclipse.aether.RepositorySystem</exclude>
-                    <exclude>org.eclipse.aether.RepositorySystemSession</exclude>
-                    <exclude>org.eclipse.aether.SessionData</exclude>
-                    <exclude>org.eclipse.aether.artifact.Artifact</exclude>
-                    <exclude>org.eclipse.aether.artifact.ArtifactType</exclude>
-                    <exclude>org.eclipse.aether.collection.CollectStepData</exclude>
-                    <exclude>org.eclipse.aether.collection.DependencyCollectionContext</exclude>
-                    <exclude>org.eclipse.aether.collection.DependencyGraphTransformationContext</exclude>
-                    <exclude>org.eclipse.aether.collection.VersionFilter.VersionFilterContext</exclude>
-                    <exclude>org.eclipse.aether.graph.DependencyCycle</exclude>
-                    <exclude>org.eclipse.aether.graph.DependencyNode</exclude>
-                    <exclude>org.eclipse.aether.metadata.Metadata</exclude>
-                    <exclude>org.eclipse.aether.repository.ArtifactRepository</exclude>
-                    <exclude>org.eclipse.aether.transfer.TransferListener</exclude>
-                    <exclude>org.eclipse.aether.spi.connector.checksum.ChecksumAlgorithmFactorySelector</exclude>
-                    <exclude>org.eclipse.aether.spi.connector.checksum.ChecksumPolicyProvider</exclude>
-                    <exclude>org.eclipse.aether.spi.connector.layout.RepositoryLayoutProvider</exclude>
-                    <exclude>org.eclipse.aether.spi.connector.transport.TransporterProvider</exclude>
-                    <!-- MRESOLVER-338 Dropping FileTransform API -->
-                    <exclude>org.eclipse.aether.RepositorySystemSession#getFileTransformerManager()</exclude>
-                    <exclude>org.eclipse.aether.DefaultRepositorySystemSession#getFileTransformerManager()</exclude>
-                    <exclude>org.eclipse.aether.DefaultRepositorySystemSession#setFileTransformerManager(org.eclipse.aether.transform.FileTransformerManager)</exclude>
-                    <exclude>org.eclipse.aether.AbstractForwardingRepositorySystemSession#getFileTransformerManager()</exclude>
-                    <exclude>org.eclipse.aether.transform.TransformException</exclude>
-                    <exclude>org.eclipse.aether.transform.FileTransformer</exclude>
-                    <exclude>org.eclipse.aether.transform.FileTransformerManager</exclude>
-                    <exclude>org.eclipse.aether.spi.connector.ArtifactUpload#getFileTransformer()</exclude>
-                    <exclude>org.eclipse.aether.spi.connector.ArtifactUpload#setFileTransformer(org.eclipse.aether.transform.FileTransformer)</exclude>
-                    <exclude>org.eclipse.aether.spi.connector.ArtifactUpload#ArtifactUpload(org.eclipse.aether.artifact.Artifact,java.io.File,org.eclipse.aether.transform.FileTransformer)</exclude>
-                    <!-- MRESOLVER-389 Dropping log facade (use SLF4J instead) -->
-                    <exclude>org.eclipse.aether.spi.log.Logger</exclude>
-                    <exclude>org.eclipse.aether.spi.log.LoggerFactory</exclude>
-                    <exclude>org.eclipse.aether.spi.log.NullLogger</exclude>
-                    <exclude>org.eclipse.aether.spi.log.NullLoggerFactory</exclude>
-                    <!-- MRESOLVER-409 Dropping deprecated bits/ctors -->
-                    <exclude>org.eclipse.aether.spi.connector.checksum.ProvidedChecksumsSource</exclude>
-                    <exclude>org.eclipse.aether.transfer.ChecksumFailureException#ChecksumFailureException(java.lang.String,java.lang.String)</exclude>
-                    <exclude>org.eclipse.aether.transfer.TransferResource#TransferResource(java.lang.String,java.lang.String,java.io.File,org.eclipse.aether.RequestTrace)</exclude>
-                    <exclude>org.eclipse.aether.util.repository.DefaultMirrorSelector#add(java.lang.String,java.lang.String,java.lang.String,boolean,java.lang.String,java.lang.String)</exclude>
-                    <exclude>org.eclipse.aether.util.StringUtils</exclude>
-                    <!-- MRESOLVER-157 Dropping ServiceLocator -->
-                    <exclude>org.eclipse.aether.spi.locator.Service</exclude>
-                    <exclude>org.eclipse.aether.spi.locator.ServiceLocator</exclude>
-                    <!-- MRESOLVER-440 Move properties to their place and cleanup -->
-                    <exclude>org.eclipse.aether.ConfigurationProperties#PERSISTED_CHECKSUMS</exclude>
-                    <exclude>org.eclipse.aether.ConfigurationProperties#DEFAULT_PERSISTED_CHECKSUMS</exclude>
-                    <!-- ConflictResolver (these API classes should not be created by clients; ctor changes) -->
-                    <exclude>org.eclipse.aether.util.graph.transformer.ConflictResolver</exclude>
-                  </excludes>
                   <ignoreMissingClasses>true</ignoreMissingClasses>
                   <breakBuildOnBinaryIncompatibleModifications>false</breakBuildOnBinaryIncompatibleModifications>
                   <breakBuildOnSourceIncompatibleModifications>true</breakBuildOnSourceIncompatibleModifications>
@@ -461,38 +399,6 @@
               <phase>verify</phase>
               <configuration>
                 <parameter>
-                  <excludes>
-                    <!-- MRESOLVER-338 Drop FileTransform API -->
-                    <exclude>org.eclipse.aether.RepositorySystemSession#getFileTransformerManager()</exclude>
-                    <exclude>org.eclipse.aether.DefaultRepositorySystemSession#getFileTransformerManager()</exclude>
-                    <exclude>org.eclipse.aether.DefaultRepositorySystemSession#setFileTransformerManager(org.eclipse.aether.transform.FileTransformerManager)</exclude>
-                    <exclude>org.eclipse.aether.AbstractForwardingRepositorySystemSession#getFileTransformerManager()</exclude>
-                    <exclude>org.eclipse.aether.transform.TransformException</exclude>
-                    <exclude>org.eclipse.aether.transform.FileTransformer</exclude>
-                    <exclude>org.eclipse.aether.transform.FileTransformerManager</exclude>
-                    <exclude>org.eclipse.aether.spi.connector.ArtifactUpload#getFileTransformer()</exclude>
-                    <exclude>org.eclipse.aether.spi.connector.ArtifactUpload#setFileTransformer(org.eclipse.aether.transform.FileTransformer)</exclude>
-                    <exclude>org.eclipse.aether.spi.connector.ArtifactUpload#ArtifactUpload(org.eclipse.aether.artifact.Artifact,java.io.File,org.eclipse.aether.transform.FileTransformer)</exclude>
-                    <!-- MRESOLVER-389 Dropping log facade (use SLF4J instead) -->
-                    <exclude>org.eclipse.aether.spi.log.Logger</exclude>
-                    <exclude>org.eclipse.aether.spi.log.LoggerFactory</exclude>
-                    <exclude>org.eclipse.aether.spi.log.NullLogger</exclude>
-                    <exclude>org.eclipse.aether.spi.log.NullLoggerFactory</exclude>
-                    <!-- MRESOLVER-409 Dropping deprecated bits/ctors -->
-                    <exclude>org.eclipse.aether.transfer.ChecksumFailureException#ChecksumFailureException(java.lang.String,java.lang.String)</exclude>
-                    <exclude>org.eclipse.aether.transfer.TransferResource#TransferResource(java.lang.String,java.lang.String,java.io.File,org.eclipse.aether.RequestTrace)</exclude>
-                    <exclude>org.eclipse.aether.spi.connector.checksum.ProvidedChecksumsSource</exclude>
-                    <exclude>org.eclipse.aether.util.repository.DefaultMirrorSelector#add(java.lang.String,java.lang.String,java.lang.String,boolean,java.lang.String,java.lang.String)</exclude>
-                    <exclude>org.eclipse.aether.util.StringUtils</exclude>
-                    <!-- MRESOLVER-157 Dropping ServiceLocator -->
-                    <exclude>org.eclipse.aether.spi.locator.Service</exclude>
-                    <exclude>org.eclipse.aether.spi.locator.ServiceLocator</exclude>
-                    <!-- MRESOLVER-440 Move properties to their place and cleanup -->
-                    <exclude>org.eclipse.aether.ConfigurationProperties#PERSISTED_CHECKSUMS</exclude>
-                    <exclude>org.eclipse.aether.ConfigurationProperties#DEFAULT_PERSISTED_CHECKSUMS</exclude>
-                    <!-- ConflictResolver (these API classes should not be created by clients; ctor changes) -->
-                    <exclude>org.eclipse.aether.util.graph.transformer.ConflictResolver</exclude>
-                  </excludes>
                   <ignoreMissingClasses>true</ignoreMissingClasses>
                   <breakBuildOnBinaryIncompatibleModifications>true</breakBuildOnBinaryIncompatibleModifications>
                   <breakBuildOnSourceIncompatibleModifications>false</breakBuildOnSourceIncompatibleModifications>
