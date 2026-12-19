@@ -31,7 +31,8 @@ import org.apache.http.protocol.HttpCoreContext;
 import org.eclipse.aether.util.connector.transport.TransporterUtils;
 
 /**
- * Scopes operator-configured request headers ({@code aether.transport.http.headers}) to the repository origin.
+ * Scopes operator-configured request headers ({@code aether.transport.http.headers}), token headers and the headers
+ * of a request signer to the repository origin.
  * <p>
  * Configured headers are stamped on every request the transport creates and frequently carry credentials
  * ({@code Authorization}, cookies, private token headers). Apache HttpClient's redirect execution re-sends the
@@ -59,16 +60,24 @@ final class OriginScopedHeadersInterceptor implements HttpRequestInterceptor {
         }
     }
 
+    /**
+     * Tells whether the request in the given context goes to the repository origin (same scheme, host and effective
+     * port). Fails closed: a context without target host is not the origin.
+     */
+    boolean isOrigin(HttpContext context) {
+        Object attribute = context != null ? context.getAttribute(HttpCoreContext.HTTP_TARGET_HOST) : null;
+        return attribute instanceof HttpHost
+                && TransporterUtils.isSameOrigin(
+                        URI.create(origin.toURI()), URI.create(((HttpHost) attribute).toURI()));
+    }
+
     @Override
     public void process(HttpRequest request, HttpContext context) {
         if (headerNames.isEmpty()) {
             return;
         }
-        Object attribute = context != null ? context.getAttribute(HttpCoreContext.HTTP_TARGET_HOST) : null;
         // fail closed: when the target host cannot be determined, do not attach configured headers
-        if (!(attribute instanceof HttpHost)
-                || !TransporterUtils.isSameOrigin(
-                        URI.create(origin.toURI()), URI.create(((HttpHost) attribute).toURI()))) {
+        if (!isOrigin(context)) {
             for (String headerName : headerNames) {
                 request.removeHeaders(headerName);
             }

@@ -449,6 +449,92 @@ public final class ConfigurationProperties {
     public static final String DEFAULT_HTTP_RETRY_HANDLER_SERVICE_UNAVAILABLE = "429,502,503,504";
 
     /**
+     * The request signer the HTTP transports apply to every request of a repository. Supported values are
+     * {@link #HTTP_REQUEST_SIGNER_NONE} (the default) and {@link #HTTP_REQUEST_SIGNER_AWS_SIGV4}, which signs each
+     * request with AWS Signature Version 4, so that a plain {@code https://host/bucket/prefix/} repository URL can
+     * address S3 and S3-compatible object stores through the regular HTTP transports. With a signer active the
+     * repository's username and password are not sent as HTTP authentication: for AWS SigV4 they are the access
+     * key and the secret key, and when the repository has no authentication the {@code AWS_ACCESS_KEY_ID},
+     * {@code AWS_SECRET_ACCESS_KEY} and {@code AWS_SESSION_TOKEN} environment variables are used instead.
+     * <p>
+     * The signature is computed last and covers the {@code Host} header, the headers the signer sets
+     * ({@code x-amz-date}, {@code x-amz-content-sha256}, {@code x-amz-security-token}), the token headers
+     * and the configured headers whose name starts with {@code x-amz-} or is {@code Content-MD5}; other configured
+     * headers are sent but not signed. A token header or a configured header the signer sets itself, such as {@code Authorization},
+     * {@code x-amz-date} or {@code x-amz-content-sha256}, is refused when the transport is created. The signature
+     * and the token headers are sent only to the repository origin, never to the target of a redirect to another
+     * host, and each hop to the repository origin is signed again.
+     *
+     * @since 2.0.28
+     * @configurationSource {@link RepositorySystemSession#getConfigProperties()}
+     * @configurationType {@link java.lang.String}
+     * @configurationDefaultValue {@link #DEFAULT_HTTP_REQUEST_SIGNER}
+     * @configurationRepoIdSuffix Yes
+     */
+    public static final String HTTP_REQUEST_SIGNER = PREFIX_TRANSPORT_HTTP + "requestSigner";
+
+    /**
+     * The {@link #HTTP_REQUEST_SIGNER} value that signs nothing.
+     *
+     * @since 2.0.28
+     */
+    public static final String HTTP_REQUEST_SIGNER_NONE = "none";
+
+    /**
+     * The {@link #HTTP_REQUEST_SIGNER} value for AWS Signature Version 4.
+     *
+     * @since 2.0.28
+     */
+    public static final String HTTP_REQUEST_SIGNER_AWS_SIGV4 = "aws-sigv4";
+
+    /**
+     * The default value to use if {@link #HTTP_REQUEST_SIGNER} isn't set ({@value #HTTP_REQUEST_SIGNER_NONE}).
+     *
+     * @since 2.0.28
+     */
+    public static final String DEFAULT_HTTP_REQUEST_SIGNER = HTTP_REQUEST_SIGNER_NONE;
+
+    /**
+     * The AWS region requests are signed for when {@link #HTTP_REQUEST_SIGNER} is
+     * {@link #HTTP_REQUEST_SIGNER_AWS_SIGV4}. S3-compatible stores accept any value, but the signature needs one.
+     * When unset, the {@code AWS_REGION} and {@code AWS_DEFAULT_REGION} environment variables are consulted in that
+     * order, and {@link #DEFAULT_HTTP_AWS_REGION} is used if both are unset.
+     *
+     * @since 2.0.28
+     * @configurationSource {@link RepositorySystemSession#getConfigProperties()}
+     * @configurationType {@link java.lang.String}
+     * @configurationDefaultValue {@link #DEFAULT_HTTP_AWS_REGION}
+     * @configurationRepoIdSuffix Yes
+     */
+    public static final String HTTP_AWS_REGION = PREFIX_TRANSPORT_HTTP + "aws.region";
+
+    /**
+     * The default value to use if {@link #HTTP_AWS_REGION} isn't set and the environment names no region.
+     *
+     * @since 2.0.28
+     */
+    public static final String DEFAULT_HTTP_AWS_REGION = "us-east-1";
+
+    /**
+     * The AWS service name requests are signed for when {@link #HTTP_REQUEST_SIGNER} is
+     * {@link #HTTP_REQUEST_SIGNER_AWS_SIGV4}.
+     *
+     * @since 2.0.28
+     * @configurationSource {@link RepositorySystemSession#getConfigProperties()}
+     * @configurationType {@link java.lang.String}
+     * @configurationDefaultValue {@link #DEFAULT_HTTP_AWS_SERVICE}
+     * @configurationRepoIdSuffix Yes
+     */
+    public static final String HTTP_AWS_SERVICE = PREFIX_TRANSPORT_HTTP + "aws.service";
+
+    /**
+     * The default value to use if {@link #HTTP_AWS_SERVICE} isn't set.
+     *
+     * @since 2.0.28
+     */
+    public static final String DEFAULT_HTTP_AWS_SERVICE = "s3";
+
+    /**
      * Should HTTP client use preemptive-authentication for all HTTP verbs (works only w/ BASIC). By default, is
      * disabled, as it is considered less secure.
      *
