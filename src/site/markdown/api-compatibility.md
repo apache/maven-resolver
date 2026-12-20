@@ -97,5 +97,5 @@ This incompatibility affects the Connector module and the `impl` module.
 
 Maven Resolver uses [JApiCmp](https://siom79.github.io/japicmp/MavenPlugin.html) to verify backward compatibility.
 Starting with version 1.9.0, Maven Resolver runs this plugin twice to verify source compatibility and binary compatibility.
-The plugin runs on the API, SPI, and Util modules.
-On the 2.x line the compatibility baseline is version 1.9.18, set in the root POM.
+The plugin runs on the API, SPI, and Util modules. The check always compares the current version with the latest release version
+of the same artifact whose version is less than the current project's version.
