@@ -499,7 +499,7 @@ public class DefaultInstallerTest {
         // We're on a cross-device filesystem. Capture stderr (slf4j-simple logs there) and
         // install a second artifact in the same session — the dedup set must suppress the 2nd log.
         Artifact artifact2 = new DefaultArtifact("gid", "aid2", "jar", "ver");
-        artifact2 = artifact2.setFile(TestFileUtils.createTempFile("artifact2".getBytes(), 1));
+        artifact2 = artifact2.setPath(createTempFile("artifact2"));
 
         final Artifact artifact2Final = artifact2;
         InstallRequest request2 = new InstallRequest();

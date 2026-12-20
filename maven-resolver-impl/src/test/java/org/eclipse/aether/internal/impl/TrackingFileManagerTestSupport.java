@@ -35,6 +35,7 @@ import java.util.Properties;
 import com.google.common.jimfs.Configuration;
 import com.google.common.jimfs.Jimfs;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
@@ -57,6 +58,9 @@ public abstract class TrackingFileManagerTestSupport {
         }
     }
 
+    @TempDir
+    private Path tempDir;
+
     private FileSystem fileSystem;
 
     private Path createTmpFile(FS fs) throws IOException {
@@ -75,7 +79,7 @@ public abstract class TrackingFileManagerTestSupport {
         }
         Path tempFile;
         if (fs == FS.DEFAULT) {
-            tempFile = Files.createTempFile(getClass().getSimpleName(), ".tmp");
+            tempFile = Files.createTempFile(tempDir, getClass().getSimpleName(), ".tmp");
         } else if (fs == FS.JIMFS_UNIX || fs == FS.JIMFS_WINDOWS) {
             fileSystem = Jimfs.newFileSystem(fs == FS.JIMFS_WINDOWS ? Configuration.windows() : Configuration.unix());
             tempFile = fileSystem.getPath("tmp/file.properties");

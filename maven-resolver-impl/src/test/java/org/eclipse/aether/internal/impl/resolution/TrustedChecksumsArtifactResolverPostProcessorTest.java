@@ -18,9 +18,9 @@
  */
 package org.eclipse.aether.internal.impl.resolution;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -43,6 +43,7 @@ import org.eclipse.aether.spi.connector.checksum.ChecksumAlgorithmFactorySelecto
 import org.eclipse.aether.util.artifact.ArtifactIdUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static java.util.stream.Collectors.toList;
 import static org.junit.jupiter.api.Assertions.*;
@@ -52,6 +53,9 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 public class TrustedChecksumsArtifactResolverPostProcessorTest implements TrustedChecksumsSource {
     private static final String TRUSTED_SOURCE_NAME = "test";
+
+    @TempDir
+    private Path tempDir;
 
     private Artifact artifactWithoutTrustedChecksum;
 
@@ -70,9 +74,9 @@ public class TrustedChecksumsArtifactResolverPostProcessorTest implements Truste
     @BeforeEach
     void prepareSubject() throws IOException {
         // make the two artifacts, BOTH as resolved
-        File tmp = Files.createTempFile("artifact", "tmp").toFile();
-        artifactWithoutTrustedChecksum = new DefaultArtifact("test:test:1.0").setPath(tmp.toPath());
-        artifactWithTrustedChecksum = new DefaultArtifact("test:test:2.0").setPath(tmp.toPath());
+        Path tmp = Files.createTempFile(tempDir, "artifact", "tmp");
+        artifactWithoutTrustedChecksum = new DefaultArtifact("test:test:1.0").setPath(tmp);
+        artifactWithTrustedChecksum = new DefaultArtifact("test:test:2.0").setPath(tmp);
         artifactTrustedChecksum = "da39a3ee5e6b4b0d3255bfef95601890afd80709"; // empty file
 
         session = TestUtils.newSession();

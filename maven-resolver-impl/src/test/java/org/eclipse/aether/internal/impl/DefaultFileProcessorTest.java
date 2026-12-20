@@ -23,6 +23,8 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.eclipse.aether.internal.test.util.TestFileUtils;
@@ -42,6 +44,12 @@ public class DefaultFileProcessorTest {
 
     private DefaultFileProcessor fileProcessor;
 
+    private File createTempFile(String contents) throws IOException {
+        Path file = Files.createTempFile(targetDir.toPath(), "tmpfile-", ".data");
+        Files.write(file, contents.getBytes(StandardCharsets.UTF_8));
+        return file.toFile();
+    }
+
     @BeforeEach
     void setup() throws IOException {
         fileProcessor = new DefaultFileProcessor();
@@ -50,43 +58,38 @@ public class DefaultFileProcessorTest {
     @Test
     void testCopy() throws IOException {
         String data = "testCopy\nasdf";
-        File file = TestFileUtils.createTempFile(data);
+        File file = createTempFile(data);
         File target = new File(targetDir, "testCopy.txt");
 
         fileProcessor.copy(file, target);
 
         assertEquals(data, TestFileUtils.readString(file));
-
-        file.delete();
     }
 
     @Test
     void testOverwrite() throws IOException {
         String data = "testCopy\nasdf";
-        File file = TestFileUtils.createTempFile(data);
+        File file = createTempFile(data);
 
         for (int i = 0; i < 5; i++) {
             File target = new File(targetDir, "testCopy.txt");
             fileProcessor.copy(file, target);
             assertEquals(data, TestFileUtils.readString(file));
         }
-
-        file.delete();
     }
 
     @Test
     void testCopyEmptyFile() throws IOException {
-        File file = TestFileUtils.createTempFile("");
+        File file = createTempFile("");
         File target = new File(targetDir, "testCopyEmptyFile");
         target.delete();
         fileProcessor.copy(file, target);
         assertTrue(target.exists() && target.length() == 0L, "empty file was not copied");
-        target.delete();
     }
 
     @Test
     void testProgressingChannel() throws IOException {
-        File file = TestFileUtils.createTempFile("test");
+        File file = createTempFile("test");
         File target = new File(targetDir, "testProgressingChannel");
         target.delete();
         final AtomicInteger progressed = new AtomicInteger();
@@ -100,7 +103,6 @@ public class DefaultFileProcessorTest {
         assertTrue(target.isFile(), "file was not created");
         assertEquals(4L, target.length(), "file was not fully copied");
         assertEquals(4, progressed.intValue(), "listener not called");
-        target.delete();
     }
 
     @Test
@@ -111,8 +113,6 @@ public class DefaultFileProcessorTest {
         fileProcessor.write(target, data);
 
         assertEquals(data, TestFileUtils.readString(target));
-
-        target.delete();
     }
 
     /**
@@ -126,8 +126,6 @@ public class DefaultFileProcessorTest {
         fileProcessor.write(target, new ByteArrayInputStream(data.getBytes(StandardCharsets.UTF_8)));
 
         assertEquals(data, TestFileUtils.readString(target));
-
-        target.delete();
     }
 
     @Test
@@ -137,7 +135,7 @@ public class DefaultFileProcessorTest {
 
     @Test
     void testReadChecksumEmptyFile() throws IOException {
-        File emptyFile = TestFileUtils.createTempFile("");
+        File emptyFile = createTempFile("");
         String read = fileProcessor.readChecksum(emptyFile);
         assertEquals("", read);
     }
@@ -145,7 +143,7 @@ public class DefaultFileProcessorTest {
     @Test
     void testReadChecksum() throws IOException {
         String checksum = "da39a3ee5e6b4b0d3255bfef95601890afd80709";
-        File checksumFile = TestFileUtils.createTempFile(checksum);
+        File checksumFile = createTempFile(checksum);
         String read = fileProcessor.readChecksum(checksumFile);
         assertEquals(checksum, read);
     }
@@ -156,11 +154,11 @@ public class DefaultFileProcessorTest {
         File checksumFile;
         String read;
 
-        checksumFile = TestFileUtils.createTempFile("foobar(alg) = " + checksum);
+        checksumFile = createTempFile("foobar(alg) = " + checksum);
         read = fileProcessor.readChecksum(checksumFile);
         assertEquals(checksum, read);
 
-        checksumFile = TestFileUtils.createTempFile(checksum + " foobar");
+        checksumFile = createTempFile(checksum + " foobar");
         read = fileProcessor.readChecksum(checksumFile);
         assertEquals(checksum, read);
     }

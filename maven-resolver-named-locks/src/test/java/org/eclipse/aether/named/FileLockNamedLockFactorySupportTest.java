@@ -19,25 +19,19 @@
 package org.eclipse.aether.named;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.Collection;
 import java.util.Collections;
 
 import org.eclipse.aether.named.providers.FileLockNamedLockFactory;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.TestInfo;
+import org.junit.jupiter.api.io.TempDir;
 
 public class FileLockNamedLockFactorySupportTest extends NamedLockFactoryTestSupport {
 
-    private final Path baseDir;
-
-    public FileLockNamedLockFactorySupportTest() throws IOException {
-        String path = System.getProperty("java.io.tmpdir");
-        Files.createDirectories(Paths.get(path)); // hack for surefire: sets the property but directory does not exist
-        this.baseDir = Files.createTempDirectory(null);
-    }
+    @TempDir
+    private Path baseDir;
 
     @Override
     protected Collection<NamedLockKey> lockName(TestInfo testInfo) {
