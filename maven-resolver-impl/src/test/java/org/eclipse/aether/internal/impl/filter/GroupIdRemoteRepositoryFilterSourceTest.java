@@ -21,6 +21,7 @@ package org.eclipse.aether.internal.impl.filter;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
 
@@ -32,11 +33,15 @@ import org.eclipse.aether.repository.RemoteRepository;
 import org.eclipse.aether.resolution.ArtifactRequest;
 import org.eclipse.aether.resolution.ArtifactResult;
 import org.eclipse.aether.spi.io.PathProcessorSupport;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * UT for {@link GroupIdRemoteRepositoryFilterSource}.
  */
 public class GroupIdRemoteRepositoryFilterSourceTest extends RemoteRepositoryFilterSourceTestSupport {
+    @TempDir
+    private Path tempDir;
+
     private GroupIdRemoteRepositoryFilterSource groupIdRemoteRepositoryFilterSource;
 
     @Override
@@ -66,7 +71,7 @@ public class GroupIdRemoteRepositoryFilterSourceTest extends RemoteRepositoryFil
             DefaultRepositorySystemSession session, RemoteRepository remoteRepository, Artifact artifact) {
         DefaultRepositorySystemSession newSession = new DefaultRepositorySystemSession(session);
         try {
-            Artifact resolvedArtifact = artifact.setPath(Files.createTempFile("test", "tmp"));
+            Artifact resolvedArtifact = artifact.setPath(Files.createTempFile(tempDir, "test", "tmp"));
             ArtifactResult artifactResult = new ArtifactResult(
                     new ArtifactRequest(resolvedArtifact, Collections.singletonList(remoteRepository), "context"));
             artifactResult.setArtifact(resolvedArtifact);

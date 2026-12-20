@@ -18,8 +18,7 @@
  */
 package org.eclipse.aether.internal.impl.synccontext;
 
-import java.io.IOException;
-import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.concurrent.CountDownLatch;
@@ -40,6 +39,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
 
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.*;
@@ -67,6 +67,9 @@ public abstract class NamedLockFactoryAdapterTestSupport {
 
     private static NamedLockFactoryAdapter adapter;
 
+    @TempDir
+    private Path tempDir;
+
     private RepositorySystemSession session;
 
     public static void createAdapter() {
@@ -82,8 +85,8 @@ public abstract class NamedLockFactoryAdapterTestSupport {
     }
 
     @BeforeEach
-    void before() throws IOException {
-        LocalRepository localRepository = new LocalRepository(Files.createTempDirectory("test"));
+    void before() {
+        LocalRepository localRepository = new LocalRepository(tempDir);
         session = mock(RepositorySystemSession.class);
         when(session.getLocalRepository()).thenReturn(localRepository);
         HashMap<String, Object> config = new HashMap<>();
