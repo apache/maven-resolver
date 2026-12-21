@@ -273,8 +273,7 @@ public class BfDependencyCollector extends DependencyCollectorDelegate implement
                                 descriptorResult.getRelocations(),
                                 disableVersionManagementSubsequently);
                     }
-
-                    return;
+                    continue;
                 } else {
                     d = args.pool.intern(d.setArtifact(args.pool.intern(d.getArtifact())));
 
