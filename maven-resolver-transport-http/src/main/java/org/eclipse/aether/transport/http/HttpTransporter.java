@@ -81,7 +81,6 @@ import org.apache.http.impl.client.BasicAuthCache;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.DefaultHttpRequestRetryHandler;
 import org.apache.http.impl.client.HttpClientBuilder;
-import org.apache.http.impl.client.LaxRedirectStrategy;
 import org.apache.http.impl.client.StandardHttpRequestRetryHandler;
 import org.apache.http.protocol.HttpContext;
 import org.apache.http.util.EntityUtils;
@@ -283,6 +282,11 @@ final class HttpTransporter extends AbstractTransporter {
                 ConfigurationProperties.DEFAULT_FOLLOW_REDIRECTS,
                 ConfigurationProperties.HTTP_FOLLOW_REDIRECTS + "." + repository.getId(),
                 ConfigurationProperties.HTTP_FOLLOW_REDIRECTS);
+        boolean followInsecureRedirects = ConfigUtils.getBoolean(
+                session,
+                ResolverRedirectStrategy.DEFAULT_FOLLOW_INSECURE_REDIRECTS,
+                ResolverRedirectStrategy.CONFIG_PROP_FOLLOW_INSECURE_REDIRECTS + "." + repository.getId(),
+                ResolverRedirectStrategy.CONFIG_PROP_FOLLOW_INSECURE_REDIRECTS);
 
         Charset credentialsCharset = Charset.forName(credentialEncoding);
         Registry<AuthSchemeProvider> authSchemeRegistry = RegistryBuilder.<AuthSchemeProvider>create()
@@ -328,7 +332,7 @@ final class HttpTransporter extends AbstractTransporter {
 
         HttpClientBuilder builder = HttpClientBuilder.create()
                 .setUserAgent(userAgent)
-                .setRedirectStrategy(LaxRedirectStrategy.INSTANCE)
+                .setRedirectStrategy(new ResolverRedirectStrategy(followInsecureRedirects))
                 .setDefaultSocketConfig(socketConfig)
                 .setDefaultRequestConfig(requestConfig)
                 .setServiceUnavailableRetryStrategy(serviceUnavailableRetryStrategy)
