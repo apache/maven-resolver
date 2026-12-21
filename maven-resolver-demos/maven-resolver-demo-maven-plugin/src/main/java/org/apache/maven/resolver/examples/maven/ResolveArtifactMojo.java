@@ -44,6 +44,11 @@ import org.slf4j.LoggerFactory;
 @Mojo(name = "resolve-artifact", threadSafe = true)
 public class ResolveArtifactMojo extends AbstractMojo {
     private static final Logger LOGGER = LoggerFactory.getLogger(ResolveArtifactMojo.class);
+
+    @Inject
+    public ResolveArtifactMojo(RepositorySystem repoSystem) {
+        this.repoSystem = repoSystem;
+    }
     /**
      * The entry point to Maven Artifact Resolver, i.e. the component doing all the work.
      */
