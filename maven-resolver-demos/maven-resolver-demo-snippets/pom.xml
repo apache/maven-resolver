@@ -103,6 +103,12 @@
       <artifactId>junit-jupiter-api</artifactId>
       <scope>test</scope>
     </dependency>
+    <!-- Maven 3.9 model classes read Xpp3Dom, which plexus-utils 4 moved to plexus-xml -->
+    <dependency>
+      <groupId>org.codehaus.plexus</groupId>
+      <artifactId>plexus-xml</artifactId>
+      <scope>runtime</scope>
+    </dependency>
   </dependencies>
 
   <build>
