@@ -56,7 +56,7 @@ public class GetDependencyHierarchy {
             sessionBuilder.setConfigProperty(ConflictResolver.CONFIG_PROP_VERBOSE, true);
             sessionBuilder.setConfigProperty(DependencyManagerUtils.CONFIG_PROP_VERBOSE, true);
             try (CloseableSession session = sessionBuilder.build()) {
-                Artifact artifact = new DefaultArtifact("org.apache.maven:maven-resolver-provider:3.6.1");
+                Artifact artifact = new DefaultArtifact("org.apache.maven:maven-resolver-provider:3.10.3");
 
                 ArtifactDescriptorRequest descriptorRequest = new ArtifactDescriptorRequest();
                 descriptorRequest.setArtifact(artifact);

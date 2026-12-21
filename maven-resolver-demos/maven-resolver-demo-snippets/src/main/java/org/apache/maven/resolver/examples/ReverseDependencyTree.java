@@ -50,7 +50,7 @@ public class ReverseDependencyTree {
                     .setConfigProperty(ConflictResolver.CONFIG_PROP_VERBOSE, true)
                     .setConfigProperty(DependencyManagerUtils.CONFIG_PROP_VERBOSE, true)
                     .build()) {
-                Artifact artifact = new DefaultArtifact("org.apache.maven:maven-resolver-provider:3.6.1");
+                Artifact artifact = new DefaultArtifact("org.apache.maven:maven-resolver-provider:3.10.3");
 
                 ArtifactDescriptorRequest descriptorRequest = new ArtifactDescriptorRequest();
                 descriptorRequest.setArtifact(artifact);
