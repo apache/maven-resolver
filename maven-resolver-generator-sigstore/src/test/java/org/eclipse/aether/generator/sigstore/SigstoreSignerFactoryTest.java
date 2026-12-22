@@ -18,6 +18,9 @@
  */
 package org.eclipse.aether.generator.sigstore;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -37,6 +40,7 @@ import org.eclipse.aether.spi.artifact.generator.ArtifactGenerator;
 import org.eclipse.aether.spi.io.PathProcessorSupport;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -130,6 +134,34 @@ public class SigstoreSignerFactoryTest {
                     new DefaultArtifact("org.apache.maven.resolver:test:jar.sigstore.json:1.0")));
 
             assertEquals(0, signatures.size());
+        }
+    }
+
+    @Test
+    void artifactOnDefaultFileSystemIsSignedInPlace() throws Exception {
+        SigstoreSignatureArtifactGeneratorFactory factory = createFactory();
+        try (SigstoreSignatureArtifactGenerator signer =
+                (SigstoreSignatureArtifactGenerator) factory.newInstance(createSession(), new DeployRequest())) {
+            Path artifactPath = Paths.get("src/test/resources/artifact.txt");
+            assertSame(artifactPath, signer.onDefaultFileSystem(artifactPath));
+        }
+    }
+
+    @Test
+    void artifactOnOtherFileSystemIsCopiedToDefaultFileSystem(@TempDir Path tempDir) throws Exception {
+        SigstoreSignatureArtifactGeneratorFactory factory = createFactory();
+        try (FileSystem zipFileSystem = FileSystems.newFileSystem(
+                tempDir.resolve("artifacts.zip"), Collections.singletonMap("create", "true"))) {
+            Path artifactPath =
+                    Files.write(zipFileSystem.getPath("/artifact.txt"), "content".getBytes(StandardCharsets.UTF_8));
+            Path copy;
+            try (SigstoreSignatureArtifactGenerator signer =
+                    (SigstoreSignatureArtifactGenerator) factory.newInstance(createSession(), new DeployRequest())) {
+                copy = signer.onDefaultFileSystem(artifactPath);
+                assertSame(FileSystems.getDefault(), copy.getFileSystem());
+                assertArrayEquals(Files.readAllBytes(artifactPath), Files.readAllBytes(copy));
+            }
+            assertFalse(Files.exists(copy), "the copy is deleted when the generator is closed");
         }
     }
 
