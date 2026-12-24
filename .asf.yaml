@@ -10,7 +10,6 @@ github:
   protected_branches:
     master: { }
     maven-resolver-1.9.x: { }
-    maven-resolver-1.6.x: { }
   pull_requests:
     del_branch_on_merge: true
   enabled_merge_buttons:
