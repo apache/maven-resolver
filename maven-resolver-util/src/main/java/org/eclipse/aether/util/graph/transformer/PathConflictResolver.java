@@ -167,6 +167,12 @@ public final class PathConflictResolver extends ConflictResolver {
         for (String conflictId : sortedConflictIds) {
             // paths in given conflict group to consider; filter out those moved out of scope
             List<Path> allPaths = state.partitions.get(conflictId);
+            if (allPaths == null) {
+                // the sorted conflict ids come from the dirty graph, while the path tree stops at the nodes that
+                // close a conflict id cycle. A conflict id reachable only below such a node therefore has no path
+                // here, which is the same situation as the whole group being out of scope; skip it
+                continue;
+            }
             List<Path> activePaths = new ArrayList<>(allPaths.size());
             List<ConflictItem> items = new ArrayList<>(allPaths.size());
             for (Path p : allPaths) {
