@@ -18,6 +18,9 @@
  */
 package org.eclipse.aether.transfer;
 
+import java.util.Optional;
+
+import org.eclipse.aether.DebugMessageSupplier;
 import org.eclipse.aether.RepositoryException;
 import org.eclipse.aether.artifact.Artifact;
 import org.eclipse.aether.repository.RemoteRepository;
@@ -25,7 +28,7 @@ import org.eclipse.aether.repository.RemoteRepository;
 /**
  * Thrown when an artifact could not be uploaded/downloaded to/from a particular remote repository.
  */
-public class ArtifactTransferException extends RepositoryException {
+public class ArtifactTransferException extends RepositoryException implements DebugMessageSupplier {
 
     private final transient Artifact artifact;
 
@@ -127,5 +130,14 @@ public class ArtifactTransferException extends RepositoryException {
      */
     public boolean isFromCache() {
         return fromCache;
+    }
+
+    @Override
+    public Optional<String> getDebugMessage() {
+        Throwable cause = getCause();
+        if (cause instanceof DebugMessageSupplier) {
+            return ((DebugMessageSupplier) cause).getDebugMessage();
+        }
+        return Optional.empty();
     }
 }
