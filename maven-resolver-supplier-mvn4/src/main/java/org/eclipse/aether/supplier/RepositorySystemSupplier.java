@@ -147,6 +147,7 @@ import org.eclipse.aether.spi.localrepo.LocalRepositoryManagerFactory;
 import org.eclipse.aether.spi.locking.LockingInhibitorFactory;
 import org.eclipse.aether.spi.remoterepo.RepositoryKeyFunctionFactory;
 import org.eclipse.aether.spi.resolution.ArtifactResolverPostProcessor;
+import org.eclipse.aether.spi.resolution.ArtifactResolverPreProcessor;
 import org.eclipse.aether.spi.synccontext.SyncContextFactory;
 import org.eclipse.aether.spi.validator.ValidatorFactory;
 import org.eclipse.aether.transport.apache.ApacheTransporterFactory;
@@ -909,6 +910,20 @@ public class RepositorySystemSupplier implements Supplier<RepositorySystem> {
         return new DefaultDependencyCollector(getDependencyCollectorDelegates());
     }
 
+    private Map<String, ArtifactResolverPreProcessor> artifactResolverPreProcessors;
+
+    public final Map<String, ArtifactResolverPreProcessor> getArtifactResolverPreProcessors() {
+        checkClosed();
+        if (artifactResolverPreProcessors == null) {
+            artifactResolverPreProcessors = createArtifactResolverPreProcessors();
+        }
+        return artifactResolverPreProcessors;
+    }
+
+    protected Map<String, ArtifactResolverPreProcessor> createArtifactResolverPreProcessors() {
+        return new HashMap<>();
+    }
+
     private Map<String, ArtifactResolverPostProcessor> artifactResolverPostProcessors;
 
     public final Map<String, ArtifactResolverPostProcessor> getArtifactResolverPostProcessors() {
@@ -948,6 +963,7 @@ public class RepositorySystemSupplier implements Supplier<RepositorySystem> {
                 getRemoteRepositoryManager(),
                 getSyncContextFactory(),
                 getOfflineController(),
+                getArtifactResolverPreProcessors(),
                 getArtifactResolverPostProcessors(),
                 getRemoteRepositoryFilterManager());
     }

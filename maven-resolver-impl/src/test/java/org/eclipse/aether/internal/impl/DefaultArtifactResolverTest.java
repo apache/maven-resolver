@@ -74,6 +74,9 @@ import org.eclipse.aether.spi.connector.MetadataDownload;
 import org.eclipse.aether.spi.connector.filter.RemoteRepositoryFilter;
 import org.eclipse.aether.spi.connector.filter.RemoteRepositoryFilterSource;
 import org.eclipse.aether.spi.io.PathProcessorSupport;
+import org.eclipse.aether.spi.resolution.ArtifactResolverPostProcessor;
+import org.eclipse.aether.spi.resolution.ArtifactResolverPreProcessor;
+import org.eclipse.aether.spi.synccontext.SyncContextFactory;
 import org.eclipse.aether.transfer.ArtifactFilteredOutException;
 import org.eclipse.aether.transfer.ArtifactNotFoundException;
 import org.eclipse.aether.transfer.ArtifactTransferException;
@@ -148,6 +151,7 @@ public class DefaultArtifactResolverTest {
                 new StubRemoteRepositoryManager(),
                 new StubSyncContextFactory(),
                 new DefaultOfflineController(),
+                Collections.emptyMap(),
                 Collections.emptyMap(),
                 remoteRepositoryFilterManager);
     }
@@ -1335,6 +1339,157 @@ public class DefaultArtifactResolverTest {
         };
     }
 
+    private DefaultArtifactResolver setupArtifactResolver(
+            SyncContextFactory syncContextFactory, ArtifactResolverPreProcessor preProcessor) {
+        return setupArtifactResolver(syncContextFactory, preProcessor, Collections.emptyMap());
+    }
+
+    private DefaultArtifactResolver setupArtifactResolver(
+            SyncContextFactory syncContextFactory,
+            ArtifactResolverPreProcessor preProcessor,
+            Map<String, ArtifactResolverPostProcessor> postProcessors) {
+        return new DefaultArtifactResolver(
+                new PathProcessorSupport(),
+                new StubRepositoryEventDispatcher(),
+                new StubVersionResolver(),
+                new StaticUpdateCheckManager(true),
+                repositoryConnectorProvider,
+                new StubRemoteRepositoryManager(),
+                syncContextFactory,
+                new DefaultOfflineController(),
+                Collections.singletonMap("extra", preProcessor),
+                postProcessors,
+                remoteRepositoryFilterManager);
+    }
+
+    @Test
+    void testExtraRequestsAreLocked() {
+        final List<Artifact> sharedLocked = new ArrayList<>();
+        final Artifact extra = new DefaultArtifact("gid:aid:jar.asc:ver");
+        resolver = setupArtifactResolver(
+                (s, shared) -> recordingSyncContext(shared ? sharedLocked : new ArrayList<>()),
+                (s, reqs) -> Collections.singletonList(new ArtifactRequest(extra, null, "")));
+
+        // the extra is never returned nor fails resolution: here the caller's artifact fails, as it is not found
+        assertThrows(
+                ArtifactResolutionException.class,
+                () -> resolver.resolveArtifact(session, new ArtifactRequest(artifact, null, "")));
+
+        assertEquals(Arrays.asList(artifact, extra), sharedLocked);
+    }
+
+    @Test
+    void testExtraRequestsAreNotReturnedNorFail() throws IOException, ArtifactResolutionException {
+        Path tmpFile = createTempFile("tmp");
+        Map<String, String> properties = new HashMap<>();
+        properties.put(ArtifactProperties.LOCAL_PATH, tmpFile.toAbsolutePath().toString());
+        ArtifactRequest request = new ArtifactRequest(artifact.setProperties(properties), null, "");
+        // a missing extra, and the caller's own request instance (skipped, as already requested by caller)
+        resolver = setupArtifactResolver(
+                new StubSyncContextFactory(),
+                (s, reqs) -> Arrays.asList(
+                        new ArtifactRequest(new DefaultArtifact("gid:aid:jar.asc:ver"), null, ""), request));
+
+        List<ArtifactResult> results = resolver.resolveArtifacts(session, Collections.singletonList(request));
+
+        assertEquals(1, results.size());
+        assertSame(request, results.get(0).getRequest());
+        assertTrue(results.get(0).isResolved());
+    }
+
+    @Test
+    void testExtraRequestsAreDownloadedOnce() throws ArtifactResolutionException {
+        RemoteRepository repo = new RemoteRepository.Builder("id", "default", "file:///").build();
+        Artifact extra = new DefaultArtifact("gid:aid:ext.asc:ver");
+        // extras: an already requested artifact (by caller), and the same signature twice
+        resolver = setupArtifactResolver(
+                new StubSyncContextFactory(),
+                (s, reqs) -> Arrays.asList(
+                        new ArtifactRequest(artifact, Collections.singletonList(repo), ""),
+                        new ArtifactRequest(extra, Collections.singletonList(repo), ""),
+                        new ArtifactRequest(extra, Collections.singletonList(repo), "")));
+        connector.setExpectGet(artifact, extra);
+
+        ArtifactRequest request = new ArtifactRequest(artifact, Collections.singletonList(repo), "");
+        List<ArtifactResult> results = resolver.resolveArtifacts(session, Collections.singletonList(request));
+
+        assertEquals(1, results.size());
+        assertTrue(results.get(0).isResolved());
+        connector.assertSeenExpected();
+    }
+
+    private ArtifactRequest resolvableLocalRequest() throws IOException {
+        Map<String, String> properties = new HashMap<>();
+        properties.put(
+                ArtifactProperties.LOCAL_PATH,
+                createTempFile("tmp").toAbsolutePath().toString());
+        return new ArtifactRequest(artifact.setProperties(properties), null, "");
+    }
+
+    @Test
+    void testFailedSystemPathExtraDoesNotFail() throws IOException, ArtifactResolutionException {
+        ArtifactRequest request = resolvableLocalRequest();
+        Map<String, String> properties = new HashMap<>();
+        properties.put(ArtifactProperties.LOCAL_PATH, "/non/existent/aid-ver.ext.asc");
+        Artifact extra = new DefaultArtifact("gid:aid:ext.asc:ver").setProperties(properties);
+        resolver = setupArtifactResolver(
+                new StubSyncContextFactory(),
+                (s, reqs) -> Collections.singletonList(new ArtifactRequest(extra, null, "")));
+
+        List<ArtifactResult> results = resolver.resolveArtifacts(session, Collections.singletonList(request));
+
+        assertEquals(1, results.size());
+        assertTrue(results.get(0).isResolved());
+    }
+
+    @Test
+    void testPostProcessorsSeeExtras() throws IOException, ArtifactResolutionException {
+        ArtifactRequest request = resolvableLocalRequest();
+        Artifact extra = new DefaultArtifact("gid:aid:ext.asc:ver");
+        List<ArtifactResult> postProcessed = new ArrayList<>();
+        resolver = setupArtifactResolver(
+                new StubSyncContextFactory(),
+                (s, reqs) -> Collections.singletonList(new ArtifactRequest(extra, null, "")),
+                Collections.singletonMap("recording", (s, artifactResults) -> postProcessed.addAll(artifactResults)));
+
+        List<ArtifactResult> results = resolver.resolveArtifacts(session, Collections.singletonList(request));
+
+        assertEquals(1, results.size());
+        assertEquals(2, postProcessed.size());
+        assertSame(results.get(0), postProcessed.get(0));
+        assertEquals(extra, postProcessed.get(1).getRequest().getArtifact());
+        assertFalse(postProcessed.get(1).isResolved());
+    }
+
+    @Test
+    void testPreProcessorCannotAlterCallerRequests() {
+        resolver = setupArtifactResolver(new StubSyncContextFactory(), (s, reqs) -> {
+            reqs.clear();
+            return Collections.emptyList();
+        });
+        List<ArtifactRequest> requests = new ArrayList<>();
+        requests.add(new ArtifactRequest(artifact, null, ""));
+
+        assertThrows(UnsupportedOperationException.class, () -> resolver.resolveArtifacts(session, requests));
+        assertEquals(1, requests.size());
+    }
+
+    private static SyncContext recordingSyncContext(List<Artifact> locked) {
+        return new SyncContext() {
+            @Override
+            public void acquire(
+                    Collection<? extends Artifact> artifacts,
+                    Collection<? extends org.eclipse.aether.metadata.Metadata> metadatas) {
+                if (artifacts != null) {
+                    locked.addAll(artifacts);
+                }
+            }
+
+            @Override
+            public void close() {}
+        };
+    }
+
     @Test
     void testSyncContextIsClosedExactlyOnce() throws Exception {
         final AtomicInteger sharedCloses = new AtomicInteger(0);
@@ -1351,6 +1506,7 @@ public class DefaultArtifactResolverTest {
                 new StubRemoteRepositoryManager(),
                 (s, shared) -> shared ? sharedContext : exclusiveContext,
                 new DefaultOfflineController(),
+                Collections.emptyMap(),
                 Collections.emptyMap(),
                 remoteRepositoryFilterManager);
 
@@ -1382,6 +1538,7 @@ public class DefaultArtifactResolverTest {
                     throw new IllegalStateException("no exclusive context");
                 },
                 new DefaultOfflineController(),
+                Collections.emptyMap(),
                 Collections.emptyMap(),
                 remoteRepositoryFilterManager);
 
