@@ -59,6 +59,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -100,6 +101,7 @@ import org.eclipse.aether.transfer.TransferCancelledException;
 import org.eclipse.aether.transfer.TransferEvent;
 import org.eclipse.aether.util.ConfigUtils;
 import org.eclipse.aether.util.connector.transport.TransporterUtils;
+import org.eclipse.aether.util.connector.transport.http.HttpRequestSigner;
 import org.eclipse.aether.util.connector.transport.http.HttpTransporterUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -233,6 +235,14 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
 
     private final Charset credentialsEncoding;
 
+    private final HttpRequestSigner requestSigner;
+
+    /**
+     * The headers the signer covers besides its own: token headers, configured {@code x-amz-*} headers and a configured {@code Content-MD5}; set by
+     * {@link #createClient}, once the token headers are known.
+     */
+    private Map<String, String> signedHeaders = Collections.emptyMap();
+
     private final boolean sendRfc9457Accept;
 
     private PasswordAuthentication serverAuthentication;
@@ -294,7 +304,6 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
         this.credentialsEncoding = HttpTransporterUtils.getHttpCredentialsEncoding(session, repository);
         this.preemptivePutAuth = HttpTransporterUtils.isHttpPreemptivePutAuth(session, repository);
         this.sendRfc9457Accept = HttpTransporterUtils.isHttpSendRfc9457Accept(session, repository);
-
         boolean originScopedHeaders = HttpTransporterUtils.isOriginScopedHeaders(
                 session, repository, JdkTransporterConfigurationKeys.CONFIG_PROP_ORIGIN_SCOPED_HEADERS);
         this.redirectMode = HttpTransporterUtils.getRedirectMode(session, repository);
@@ -312,7 +321,25 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
         this.crossOriginExcludedHeaders = crossOriginExcludedHeaders;
 
         this.headers = headers;
-        this.client = createClient(session, repository, insecure);
+        // with a request signer the repository credentials are signing keys, not HTTP authentication
+        HttpRequestSigner signer = HttpTransporterUtils.getHttpRequestSigner(session, repository);
+        boolean created = false;
+        try {
+            this.requestSigner = signer;
+            if (signer != null && "http".equalsIgnoreCase(repository.getProtocol())) {
+                LOGGER.warn(
+                        "Signing requests to repository {} over plain HTTP: the signature cannot leak the secret key,"
+                                + " but the request and any session token can be read and replayed in transit",
+                        repository.getId());
+            }
+            this.client = createClient(session, repository, insecure);
+            created = true;
+        } finally {
+            if (!created && signer != null) {
+                // a transporter that failed to construct is never closed
+                signer.close();
+            }
+        }
     }
 
     private URI resolve(TransportTask task) {
@@ -559,9 +586,11 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
     }
 
     private void prepare(HttpRequest.Builder requestBuilder) {
-        if (preemptiveAuth
-                || (preemptivePutAuth && requestBuilder.build().method().equals("PUT"))) {
-            if (serverAuthentication != null) {
+        HttpRequest built = requestBuilder.build();
+        boolean preemptive =
+                preemptiveAuth || (preemptivePutAuth && built.method().equals("PUT"));
+        if (preemptive || (requestSigner != null && proxyAuthentication != null)) {
+            if (preemptive && serverAuthentication != null) {
                 // https://stackoverflow.com/a/58612586
                 requestBuilder.setHeader(
                         "Authorization",
@@ -579,6 +608,30 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
                                 credentialsEncoding));
             }
         }
+    }
+
+    /**
+     * Signs the request, replacing any signature it carries, when it goes to the repository origin; a request to
+     * another origin is sent as is, without the signature headers that {@link #crossOriginExcludedHeaders} removed.
+     */
+    private HttpRequest sign(HttpRequest request) {
+        if (!TransporterUtils.isSameOrigin(baseUri, request.uri())) {
+            return request;
+        }
+        HttpRequest.Builder builder =
+                HttpRequest.newBuilder().uri(request.uri()).expectContinue(request.expectContinue());
+        request.version().ifPresent(builder::version);
+        request.timeout().ifPresent(builder::timeout);
+        request.headers().map().forEach((name, values) -> {
+            if (!requestSigner.signedHeaderNames().contains(name)) {
+                for (String value : values) {
+                    builder.header(name, value);
+                }
+            }
+        });
+        builder.method(request.method(), request.bodyPublisher().orElse(HttpRequest.BodyPublishers.noBody()));
+        requestSigner.sign(request.method(), request.uri(), signedHeaders).forEach(builder::setHeader);
+        return builder.build();
     }
 
     static String getBasicAuthValue(String username, char[] password, Charset charset) {
@@ -737,8 +790,14 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
 
     @Override
     protected void implClose() {
-        if (client != null) {
-            JdkTransporterCloser.closer(client).run();
+        try {
+            if (client != null) {
+                JdkTransporterCloser.closer(client).run();
+            }
+        } finally {
+            if (requestSigner != null) {
+                requestSigner.close();
+            }
         }
     }
 
@@ -797,18 +856,25 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
         HashMap<Authenticator.RequestorType, PasswordAuthentication> authentications = new HashMap<>();
         SSLContext sslContext = null;
         try (AuthenticationContext repoAuthContext = AuthenticationContext.forRepository(session, repository)) {
+            Set<String> tokenHeaders = Collections.emptySet();
             if (repoAuthContext != null) {
                 sslContext = repoAuthContext.get(AuthenticationContext.SSL_CONTEXT, SSLContext.class);
-                Set<String> tokenHeaders = HttpTransporterUtils.putTokenHeaders(repoAuthContext, headers);
+                tokenHeaders = HttpTransporterUtils.putTokenHeaders(repoAuthContext, headers);
                 crossOriginExcludedHeaders.addAll(tokenHeaders);
                 String username = repoAuthContext.get(AuthenticationContext.USERNAME);
                 // Authorization token wins over username and password; username may be absent (e.g. only SSL)
-                if (username != null && !tokenHeaders.contains("Authorization")) {
+                if (requestSigner == null && username != null && !tokenHeaders.contains("Authorization")) {
                     char[] password = repoAuthContext.get(AuthenticationContext.PASSWORD, char[].class);
                     serverAuthentication =
                             new PasswordAuthentication(username, password != null ? password : new char[0]);
                     authentications.put(Authenticator.RequestorType.SERVER, serverAuthentication);
                 }
+            }
+            if (requestSigner != null) {
+                // refuses token and configured headers the signer owns; its headers never leave the origin, which
+                // makes the transporter follow redirects itself, so this has to precede the redirect decision below
+                signedHeaders = HttpTransporterUtils.getSignedHeaders(requestSigner, tokenHeaders, headers, repository);
+                crossOriginExcludedHeaders.addAll(requestSigner.signedHeaderNames());
             }
         }
 
@@ -921,7 +987,10 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
             }
         }
 
-        if (!authentications.isEmpty()) {
+        // with a request signer there is no authenticator: the client drops user-set Authorization and
+        // Proxy-Authorization headers whenever it has one, which would drop the signature; the proxy credentials are
+        // then always sent preemptively (see #prepare)
+        if (!authentications.isEmpty() && requestSigner == null) {
             boolean unscopedAuthentication = ConfigUtils.getBoolean(
                     session,
                     DEFAULT_UNSCOPED_AUTHENTICATION,
@@ -941,6 +1010,11 @@ final class JdkTransporter extends AbstractTransporter implements HttpTransporte
         }
 
         configureRetryHandler(session, repository, builder);
+        if (requestSigner != null) {
+            // a backend interceptor runs below the retry interceptors, so every attempt and every redirect hop to
+            // the repository origin is signed afresh: a retry must not replay x-amz-date and the signature
+            builder.backendInterceptor(Methanol.Interceptor.create(this::sign));
+        }
 
         return builder.build();
     }
