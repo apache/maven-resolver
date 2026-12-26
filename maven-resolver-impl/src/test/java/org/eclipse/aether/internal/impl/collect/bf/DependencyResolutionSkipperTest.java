@@ -174,6 +174,44 @@ public class DependencyResolutionSkipperTest {
     }
 
     @Test
+    void testVersionedSkipperKeepsOccurrencesOnDifferentBranches() {
+        DependencyNode root = makeDependencyNode("gid", "root", "1");
+        DependencyNode left = makeDependencyNode("gid", "left", "1");
+        DependencyNode right = makeDependencyNode("gid", "right", "1");
+        DependencyNode first = makeDependencyNode("gid", "c", "1");
+        DependencyNode inOtherBranch = makeDependencyNode("gid", "c", "1");
+
+        try (DependencyResolutionSkipper.DefaultDependencyResolutionSkipper skipper =
+                DependencyResolutionSkipper.defaultGACEVSkipper()) {
+            // Use the collector's cache convention (the cached node is included in the list).
+            assertFalse(skipper.skipResolution(first, mutableList(root, left)));
+            skipper.cache(first, mutableList(root, left, first));
+
+            assertFalse(skipper.skipResolution(inOtherBranch, mutableList(root, right)));
+        }
+    }
+
+    @Test
+    void testVersionedSkipperStillSkipsDuplicatesOnTheSamePath() {
+        DependencyNode root = makeDependencyNode("gid", "root", "1");
+        DependencyNode first = makeDependencyNode("gid", "c", "1");
+        DependencyNode child = makeDependencyNode("gid", "child", "1");
+        DependencyNode duplicate = makeDependencyNode("gid", "c", "1");
+
+        try (DependencyResolutionSkipper.DefaultDependencyResolutionSkipper skipper =
+                DependencyResolutionSkipper.defaultGACEVSkipper()) {
+            assertFalse(skipper.skipResolution(root, mutableList()));
+            skipper.cache(root, mutableList(root));
+            assertFalse(skipper.skipResolution(first, mutableList(root)));
+            skipper.cache(first, mutableList(root, first));
+            assertFalse(skipper.skipResolution(child, mutableList(root)));
+            skipper.cache(child, mutableList(root, child));
+
+            assertTrue(skipper.skipResolution(duplicate, mutableList(root, child)));
+        }
+    }
+
+    @Test
     void testForceResolution() {
         // A -> B -> C -> D => 3rd D here will be force-resolved
         // |--> C -> D => 2nd D will be force-resolved
