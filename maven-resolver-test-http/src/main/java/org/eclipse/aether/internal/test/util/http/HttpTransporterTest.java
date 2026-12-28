@@ -27,6 +27,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
@@ -1237,7 +1238,9 @@ public abstract class HttpTransporterTest {
         newTransporter(httpServer.getHttpUrl());
 
         assertThrows(
-                Exception.class, () -> transporter.get(new GetTask(URI.create("redirect/file.txt?host=127.0.0.1"))));
+                Exception.class,
+                () -> transporter.get(
+                        new GetTask(URI.create("redirect/file.txt?host=" + httpServer.getHostAddress()))));
         assertEquals(1, httpServer.getLogEntries().size());
     }
 
@@ -1246,7 +1249,7 @@ public abstract class HttpTransporterTest {
         session.setConfigProperty(ConfigurationProperties.HTTP_REDIRECT_MODE, ConfigurationProperties.RedirectMode.ANY);
         newTransporter(httpServer.getHttpUrl());
 
-        GetTask task = new GetTask(URI.create("redirect/file.txt?host=127.0.0.1"));
+        GetTask task = new GetTask(URI.create("redirect/file.txt?host=" + httpServer.getHostAddress()));
         transporter.get(task);
 
         assertEquals("test", task.getDataString());
@@ -1259,7 +1262,7 @@ public abstract class HttpTransporterTest {
         session.setConfigProperty(ConfigurationProperties.HTTP_HEADERS + ".test", headers);
         newTransporter(httpServer.getHttpUrl());
 
-        transporter.get(new GetTask(URI.create("redirect/file.txt?host=127.0.0.1")));
+        transporter.get(new GetTask(URI.create("redirect/file.txt?host=" + httpServer.getHostAddress())));
 
         assertEquals(2, httpServer.getLogEntries().size());
         assertEquals(
@@ -1274,7 +1277,7 @@ public abstract class HttpTransporterTest {
         session.setConfigProperty(ConfigurationProperties.HTTP_ORIGIN_SCOPED_HEADERS, false);
         newTransporter(httpServer.getHttpUrl());
 
-        transporter.get(new GetTask(URI.create("redirect/file.txt?host=127.0.0.1")));
+        transporter.get(new GetTask(URI.create("redirect/file.txt?host=" + httpServer.getHostAddress())));
 
         assertEquals(2, httpServer.getLogEntries().size());
         assertEquals(
@@ -1296,7 +1299,9 @@ public abstract class HttpTransporterTest {
         newTransporter(httpServer.getHttpUrl());
 
         assertThrows(
-                Exception.class, () -> transporter.get(new GetTask(URI.create("redirect/file.txt?host=127.0.0.1"))));
+                Exception.class,
+                () -> transporter.get(
+                        new GetTask(URI.create("redirect/file.txt?host=" + httpServer.getHostAddress()))));
 
         HttpServer.LogEntry redirectTarget =
                 httpServer.getLogEntries().get(httpServer.getLogEntries().size() - 1);
@@ -1318,7 +1323,9 @@ public abstract class HttpTransporterTest {
         newTransporter(httpServer.getHttpUrl());
 
         assertThrows(
-                Exception.class, () -> transporter.get(new GetTask(URI.create("redirect/file.txt?host=127.0.0.1"))));
+                Exception.class,
+                () -> transporter.get(
+                        new GetTask(URI.create("redirect/file.txt?host=" + httpServer.getHostAddress()))));
 
         HttpServer.LogEntry origin = httpServer.getLogEntries().get(0);
         assertTrue(origin.getPath().startsWith("/redirect/file.txt"));
@@ -1342,7 +1349,9 @@ public abstract class HttpTransporterTest {
         newTransporter(httpServer.getHttpUrl());
 
         assertThrows(
-                Exception.class, () -> transporter.get(new GetTask(URI.create("redirect/file.txt?host=127.0.0.1"))));
+                Exception.class,
+                () -> transporter.get(
+                        new GetTask(URI.create("redirect/file.txt?host=" + httpServer.getHostAddress()))));
 
         assertEquals(
                 value, httpServer.getLogEntries().get(0).getRequestHeaders().get(header));
@@ -1373,8 +1382,9 @@ public abstract class HttpTransporterTest {
         httpServer.setTokenAuthentication(header, value);
         auth = tokenAuth(header, "testtoken");
         newTransporter(httpServer.getHttpUrl());
-        // repository origin -> 127.0.0.1 (another origin) -> back to repository origin
-        GetTask task = new GetTask(URI.create("redirect/file.txt?host=127.0.0.1&then=" + httpServer.getHost()));
+        // repository origin -> numeric address (another origin) -> back to repository origin
+        GetTask task = new GetTask(
+                URI.create("redirect/file.txt?host=" + httpServer.getHostAddress() + "&then=" + httpServer.getHost()));
         transporter.get(task);
         assertEquals("test", task.getDataString());
         HttpServer.LogEntry away = httpServer.getLogEntries().stream()
@@ -1400,7 +1410,9 @@ public abstract class HttpTransporterTest {
         newTransporter(httpServer.getHttpUrl());
 
         assertThrows(
-                Exception.class, () -> transporter.get(new GetTask(URI.create("redirect/file.txt?host=127.0.0.1"))));
+                Exception.class,
+                () -> transporter.get(
+                        new GetTask(URI.create("redirect/file.txt?host=" + httpServer.getHostAddress()))));
 
         HttpServer.LogEntry redirectTarget =
                 httpServer.getLogEntries().get(httpServer.getLogEntries().size() - 1);
@@ -1419,7 +1431,9 @@ public abstract class HttpTransporterTest {
         newTransporter(httpServer.getHttpUrl());
 
         assertThrows(
-                Exception.class, () -> transporter.get(new GetTask(URI.create("redirect/file.txt?host=127.0.0.1"))));
+                Exception.class,
+                () -> transporter.get(
+                        new GetTask(URI.create("redirect/file.txt?host=" + httpServer.getHostAddress()))));
 
         Map<String, String> origin = httpServer.getLogEntries().get(0).getRequestHeaders();
         assertEquals("client-id", origin.get("CF-Access-Client-Id"));
@@ -2099,7 +2113,7 @@ public abstract class HttpTransporterTest {
     @Timeout(10)
     protected void testRequestTimeout() throws Exception {
         session.setConfigProperty(ConfigurationProperties.REQUEST_TIMEOUT, 100);
-        ServerSocket server = new ServerSocket(0);
+        ServerSocket server = new ServerSocket(0, 0, InetAddress.getByName("localhost"));
         try (server) {
             newTransporter("http://localhost:" + server.getLocalPort());
             try {
@@ -2271,7 +2285,7 @@ public abstract class HttpTransporterTest {
     @Timeout(10)
     void testGet_BodyReadTimeout() throws Exception {
         session.setConfigProperty(ConfigurationProperties.REQUEST_TIMEOUT, 300);
-        try (ServerSocket server = new ServerSocket(0)) {
+        try (ServerSocket server = new ServerSocket(0, 0, InetAddress.getByName("localhost"))) {
             newTransporter("http://localhost:" + server.getLocalPort());
 
             Thread responder = new Thread(() -> {
