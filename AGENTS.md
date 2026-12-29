@@ -19,14 +19,12 @@ under the License.
 
 # Agent Guide for maven-resolver
 
-This file is read by automated agents (security scanners, code
-analyzers, AI assistants) operating on this repository.
-
 ## Security
 
-Security model: [SECURITY.md](./SECURITY.md)
+Read [SECURITY.md](./SECURITY.md) and the linked threat model before reporting findings.
+Report suspected vulnerabilities privately.
 
-Agents that scan this repository should consult `SECURITY.md` and the
-threat model it links before reporting issues.
+## Regression checks
 
-Points at the Apache Maven family umbrella security model.
+For conflict resolution, give the dependency paths and scopes. Assert the selected artifact
+and explain why it wins.
