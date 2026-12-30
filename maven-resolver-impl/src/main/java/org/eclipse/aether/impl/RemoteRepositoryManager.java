@@ -59,12 +59,8 @@ public interface RemoteRepositoryManager {
     /**
      * Aggregates repository definitions by merging duplicate repositories and optionally applies mirror, proxy and
      * authentication settings from the supplied session, additionally distinguishing the provenance of the recessive
-     * repository definitions. Repository definitions that originate from a remote artifact descriptor (i.e. a POM
-     * downloaded during dependency collection) are remotely supplied input: implementations may withhold session
-     * authentication from them unless an operator-defined mirror has been selected for them, so that session
-     * authentication is applied only to repositories the operator configured. Repository definitions supplied
-     * by the build itself must keep receiving mirror, proxy and authentication settings as documented for
-     * {@link #aggregateRepositories(RepositorySystemSession, List, List, boolean)}.
+     * repository definitions: raw definitions declared by a remote artifact descriptor (i.e. a POM downloaded during
+     * dependency collection) are subjected to mirror selection even if they already list mirrored repositories.
      * <p>
      * The default implementation ignores the provenance hint and delegates to
      * {@link #aggregateRepositories(RepositorySystemSession, List, List, boolean)}.

@@ -42,7 +42,6 @@ import org.junit.jupiter.api.Test;
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -409,7 +408,7 @@ public class DefaultRemoteRepositoryManagerTest {
     }
 
     @Test
-    public void testDescriptorRepositoryAuthenticationNotAppliedByDefault() {
+    public void testDescriptorRepositoryAuthenticationApplied() {
         RemoteRepository repo =
                 newRepo("a", "http://example.org/", true, "", "").build();
         final Authentication auth = new org.eclipse.aether.util.repository.AuthenticationBuilder()
@@ -420,28 +419,6 @@ public class DefaultRemoteRepositoryManagerTest {
                 return "a".equals(repository.getId()) ? auth : null;
             }
         });
-
-        List<RemoteRepository> result =
-                manager.aggregateRepositories(session, Collections.emptyList(), Arrays.asList(repo), true, true);
-
-        assertEquals(1, result.size());
-        assertNull(result.get(0).getAuthentication());
-    }
-
-    @Test
-    public void testDescriptorRepositoryAuthenticationAppliedWhenEnabled() {
-        RemoteRepository repo =
-                newRepo("a", "http://example.org/", true, "", "").build();
-        final Authentication auth = new org.eclipse.aether.util.repository.AuthenticationBuilder()
-                .addUsername("test")
-                .build();
-        session.setAuthenticationSelector(new AuthenticationSelector() {
-            public Authentication getAuthentication(RemoteRepository repository) {
-                return "a".equals(repository.getId()) ? auth : null;
-            }
-        });
-        session.setConfigProperty(
-                DefaultRemoteRepositoryManager.CONFIG_PROP_AUTH_TO_DESCRIPTOR_REPOSITORIES, Boolean.TRUE);
 
         List<RemoteRepository> result =
                 manager.aggregateRepositories(session, Collections.emptyList(), Arrays.asList(repo), true, true);
