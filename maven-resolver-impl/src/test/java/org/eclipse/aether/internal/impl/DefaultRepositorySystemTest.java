@@ -22,7 +22,10 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
+import org.eclipse.aether.AbstractForwardingRepositorySystemSession;
 import org.eclipse.aether.DefaultRepositorySystemSession;
+import org.eclipse.aether.RepositorySystemSession;
+import org.eclipse.aether.RepositorySystemSession.CloseableSession;
 import org.eclipse.aether.impl.ArtifactResolver;
 import org.eclipse.aether.impl.DependencyCollector;
 import org.eclipse.aether.impl.Deployer;
@@ -30,10 +33,12 @@ import org.eclipse.aether.impl.Installer;
 import org.eclipse.aether.impl.LocalRepositoryProvider;
 import org.eclipse.aether.impl.MetadataResolver;
 import org.eclipse.aether.impl.StubArtifactDescriptorReader;
+import org.eclipse.aether.internal.test.util.TestLocalRepositoryManager;
 import org.eclipse.aether.internal.test.util.TestUtils;
 import org.eclipse.aether.repository.Authentication;
 import org.eclipse.aether.repository.Proxy;
 import org.eclipse.aether.repository.RemoteRepository;
+import org.eclipse.aether.util.SessionIdUtils;
 import org.eclipse.aether.util.repository.AuthenticationBuilder;
 import org.eclipse.aether.util.repository.DefaultAuthenticationSelector;
 import org.eclipse.aether.util.repository.DefaultMirrorSelector;
@@ -54,7 +59,12 @@ public class DefaultRepositorySystemTest {
 
     @BeforeEach
     void init() {
-        system = new DefaultRepositorySystem(
+        system = newSystem();
+        session = TestUtils.newSession();
+    }
+
+    private static DefaultRepositorySystem newSystem() {
+        return new DefaultRepositorySystem(
                 new StubVersionResolver(),
                 new StubVersionRangeResolver(),
                 mock(ArtifactResolver.class),
@@ -72,7 +82,40 @@ public class DefaultRepositorySystemTest {
                 new DefaultRepositorySystemLifecycle(),
                 Collections.emptyMap(),
                 new DefaultRepositorySystemValidator(Collections.emptyMap()));
-        session = TestUtils.newSession();
+    }
+
+    private static CloseableSession newCloseableSession(DefaultRepositorySystem system) {
+        return system.createSessionBuilder()
+                .setLocalRepositoryManager(new TestLocalRepositoryManager())
+                .build();
+    }
+
+    @Test
+    void testSessionIdsDifferAcrossSystems() {
+        try (CloseableSession one = newCloseableSession(system);
+                CloseableSession two = newCloseableSession(newSystem())) {
+            assertNotEquals(one.sessionId(), two.sessionId());
+            assertEquals(one.sessionId(), SessionIdUtils.sessionId(one));
+            assertEquals(two.sessionId(), SessionIdUtils.sessionId(two));
+        }
+    }
+
+    @Test
+    void testDerivedAndForwardingSessionsShareLogicalSessionId() {
+        try (CloseableSession root = newCloseableSession(system);
+                CloseableSession derived = system.createSessionBuilder()
+                        .withRepositorySystemSession(root)
+                        .build()) {
+            RepositorySystemSession wrapper = new AbstractForwardingRepositorySystemSession() {
+                @Override
+                protected RepositorySystemSession getSession() {
+                    return root;
+                }
+            };
+            assertNotEquals(root.sessionId(), derived.sessionId());
+            assertEquals(root.sessionId(), SessionIdUtils.sessionId(derived));
+            assertEquals(root.sessionId(), SessionIdUtils.sessionId(wrapper));
+        }
     }
 
     @Test

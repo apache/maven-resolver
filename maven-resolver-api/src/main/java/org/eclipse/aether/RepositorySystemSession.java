@@ -67,8 +67,10 @@ public interface RepositorySystemSession {
      */
     interface CloseableSession extends RepositorySystemSession, Closeable {
         /**
-         * Returns the ID of this closeable session instance. Each closeable session has different ID, unique within
-         * repository system they were created with.
+         * Returns the ID of this closeable session instance. Each closeable session has different ID, globally unique
+         * (across repository systems and JVMs). Sessions derived from one another share
+         * {@link #getData()}, but not this ID; for an ID of the logical session, usable with any session
+         * implementation, see {@code org.eclipse.aether.util.SessionIdUtils} in maven-resolver-util.
          *
          * @return The session ID that is never {@code null}.
          */
