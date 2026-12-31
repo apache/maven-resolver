@@ -252,7 +252,7 @@ public class DfDependencyCollector extends DependencyCollectorDelegate implement
                             d,
                             descriptorResult.getRelocations(),
                             disableVersionManagementSubsequently);
-                    return;
+                    continue;
                 } else {
                     d = args.pool.intern(d.setArtifact(args.pool.intern(d.getArtifact())));
 
