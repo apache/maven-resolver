@@ -19,6 +19,8 @@
 package org.eclipse.aether.internal.impl.collect.bf;
 
 import java.io.Closeable;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -71,7 +73,7 @@ abstract class DependencyResolutionSkipper implements Closeable {
      * Note: type is specialized for testing purposes.
      */
     public static DefaultDependencyResolutionSkipper defaultGACESkipper() {
-        return new DefaultDependencyResolutionSkipper(ArtifactIdUtils::toVersionlessId);
+        return new DefaultDependencyResolutionSkipper(ArtifactIdUtils::toVersionlessId, false);
     }
 
     /**
@@ -80,7 +82,7 @@ abstract class DependencyResolutionSkipper implements Closeable {
      * Note: type is specialized for testing purposes.
      */
     public static DefaultDependencyResolutionSkipper defaultGACEVSkipper() {
-        return new DefaultDependencyResolutionSkipper(ArtifactIdUtils::toId);
+        return new DefaultDependencyResolutionSkipper(ArtifactIdUtils::toId, true);
     }
 
     /**
@@ -118,9 +120,9 @@ abstract class DependencyResolutionSkipper implements Closeable {
         private final CacheManager cacheManager;
         private final CoordinateManager coordinateManager;
 
-        private DefaultDependencyResolutionSkipper(Function<Artifact, String> keyFunction) {
+        private DefaultDependencyResolutionSkipper(Function<Artifact, String> keyFunction, boolean checkAncestorPath) {
             this.results = new LinkedHashMap<>(256);
-            this.cacheManager = new CacheManager(keyFunction);
+            this.cacheManager = new CacheManager(keyFunction, checkAncestorPath);
             this.coordinateManager = new CoordinateManager();
         }
 
@@ -141,7 +143,7 @@ abstract class DependencyResolutionSkipper implements Closeable {
                     LOGGER.trace(
                             "Skipped resolving node: {} as version conflict", ArtifactIdUtils.toId(node.getArtifact()));
                 }
-            } else if (cacheManager.isDuplicate(node)) {
+            } else if (cacheManager.isDuplicate(node, parents)) {
                 if (coordinateManager.isLeftmost(node, parents)) {
                     /*
                      * Force resolving the node to retain conflict paths when its coordinate is
@@ -192,7 +194,7 @@ abstract class DependencyResolutionSkipper implements Closeable {
                             ArtifactIdUtils.toId(node.getArtifact()));
                 }
             } else {
-                cacheManager.cacheWinner(node);
+                cacheManager.cacheWinner(node, parents);
             }
         }
 
@@ -229,9 +231,9 @@ abstract class DependencyResolutionSkipper implements Closeable {
         private static final class CacheManager {
 
             /**
-             * artifact -> node
+             * artifact -> path to the previously resolved node
              */
-            private final Map<Artifact, DependencyNode> winners;
+            private final Map<Artifact, List<DependencyNode>> winners;
 
             /**
              * versionLessId -> Artifact, only cache winners
@@ -243,10 +245,13 @@ abstract class DependencyResolutionSkipper implements Closeable {
              */
             private final Function<Artifact, String> keyFunction;
 
-            private CacheManager(Function<Artifact, String> keyFunction) {
+            private final boolean checkAncestorPath;
+
+            private CacheManager(Function<Artifact, String> keyFunction, boolean checkAncestorPath) {
                 this.winners = new HashMap<>(256);
                 this.winnerGAs = new HashMap<>(256);
                 this.keyFunction = requireNonNull(keyFunction);
+                this.checkAncestorPath = checkAncestorPath;
             }
 
             boolean isVersionConflict(DependencyNode node) {
@@ -265,16 +270,42 @@ abstract class DependencyResolutionSkipper implements Closeable {
                 return false;
             }
 
-            void cacheWinner(DependencyNode node) {
-                winners.put(node.getArtifact(), node);
+            void cacheWinner(DependencyNode node, List<DependencyNode> parents) {
+                // The collector includes the resolved node when caching, but not when checking for a skip.
+                int parentCount = parents.size();
+                if (parentCount > 0 && parents.get(parentCount - 1) == node) {
+                    parentCount--;
+                }
+                winners.put(
+                        node.getArtifact(),
+                        checkAncestorPath ? new ArrayList<>(parents.subList(0, parentCount)) : Collections.emptyList());
                 // A range candidate is not a reliable winner for the versionless key.
                 if (!isRangeDependency(node)) {
                     winnerGAs.put(keyFunction.apply(node.getArtifact()), node.getArtifact());
                 }
             }
 
-            boolean isDuplicate(DependencyNode node) {
-                return winners.containsKey(node.getArtifact());
+            boolean isDuplicate(DependencyNode node, List<DependencyNode> parents) {
+                List<DependencyNode> winnerPath = winners.get(node.getArtifact());
+                if (winnerPath == null) {
+                    return false;
+                }
+                if (!checkAncestorPath) {
+                    return true;
+                }
+
+                // An earlier occurrence on a different branch can disappear with a conflict loser
+                // above it. On a pool cache miss, only skip when that occurrence shares the
+                // current ancestry, so both remain reachable whenever the current path survives.
+                if (winnerPath.size() > parents.size()) {
+                    return false;
+                }
+                for (int i = 0; i < winnerPath.size(); i++) {
+                    if (winnerPath.get(i) != parents.get(i)) {
+                        return false;
+                    }
+                }
+                return true;
             }
 
             private static boolean isRangeDependency(DependencyNode node) {

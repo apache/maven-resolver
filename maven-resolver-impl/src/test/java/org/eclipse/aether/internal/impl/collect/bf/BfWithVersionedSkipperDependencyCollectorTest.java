@@ -18,18 +18,25 @@
  */
 package org.eclipse.aether.internal.impl.collect.bf;
 
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 
 import org.eclipse.aether.collection.CollectRequest;
 import org.eclipse.aether.collection.CollectResult;
 import org.eclipse.aether.collection.DependencyCollectionException;
+import org.eclipse.aether.graph.Dependency;
 import org.eclipse.aether.graph.DependencyNode;
+import org.eclipse.aether.graph.Exclusion;
+import org.eclipse.aether.util.graph.selector.ExclusionDependencySelector;
 import org.eclipse.aether.util.graph.transformer.ClassicConflictResolver;
 import org.eclipse.aether.util.graph.transformer.ConfigurableVersionSelector;
 import org.eclipse.aether.util.graph.transformer.JavaScopeDeriver;
 import org.eclipse.aether.util.graph.transformer.JavaScopeSelector;
 import org.eclipse.aether.util.graph.transformer.SimpleOptionalitySelector;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -77,6 +84,36 @@ public class BfWithVersionedSkipperDependencyCollectorTest extends BfWithVersion
         assertNotNull(grpcCore, "grpc-core must be in the resolved graph");
         assertEquals("2", grpcCore.getArtifact().getVersion());
         assertNotNull(find(grpcCore, "grpc-context"), "dependencies of the selected grpc-core:2 must be collected");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void testSelectedVersionKeepsTransitiveDependenciesInBothOrders(boolean leftFirst)
+            throws DependencyCollectionException {
+        collector = setupCollector(newReader("gh2432/"));
+        session.setDependencySelector(new ExclusionDependencySelector());
+        session.setDependencyGraphTransformer(new ClassicConflictResolver(
+                new ConfigurableVersionSelector(),
+                new JavaScopeSelector(),
+                new SimpleOptionalitySelector(),
+                new JavaScopeDeriver()));
+        Dependency left = newDep("gh2432:left:ext:1", "compile")
+                .setExclusions(Collections.singleton(new Exclusion("not", "there", "*", "*")));
+        Dependency x = newDep("gh2432:x:ext:1", "compile");
+        List<Dependency> dependencies = leftFirst ? Arrays.asList(left, x) : Arrays.asList(x, left);
+
+        CollectResult result = collector.collectDependencies(
+                session, new CollectRequest(dependencies, null, Collections.singletonList(repository)));
+
+        assertEquals(0, result.getExceptions().size());
+        DependencyNode selectedX = find(result.getRoot(), "x");
+        assertNotNull(selectedX, "x must be in the resolved graph");
+        assertEquals("1", selectedX.getArtifact().getVersion());
+        DependencyNode f = find(selectedX, "f");
+        assertNotNull(f, "the selected x:1 must retain f");
+        DependencyNode c = find(f, "c");
+        assertNotNull(c, "f must retain c");
+        assertNotNull(find(c, "d"), "c must retain d regardless of declaration order: " + leftFirst);
     }
 
     private static DependencyNode find(DependencyNode node, String artifactId) {
