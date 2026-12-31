@@ -20,6 +20,7 @@ package org.eclipse.aether.transport.jetty;
 
 import java.net.URI;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -27,6 +28,7 @@ import java.util.TreeSet;
 
 import org.eclipse.aether.ConfigurationProperties;
 import org.eclipse.aether.util.connector.transport.TransporterUtils;
+import org.eclipse.aether.util.connector.transport.http.HttpRequestSigner;
 import org.eclipse.jetty.client.Request;
 
 /**
@@ -48,6 +50,9 @@ import org.eclipse.jetty.client.Request;
  * {@code Authorization} even on a same-origin redirect hop, and a hop returning to the repository origin after a
  * cross-origin one would otherwise lack the headers removed on the way out.
  * <p>
+ * With a request signer, the signature headers are scoped like the other headers and, on requests to the origin,
+ * computed again after the origin headers are applied, so every hop is signed for what it sends.
+ * <p>
  * Registered as a {@link Request.HeadersListener} rather than a {@link Request.QueuedListener} so that the
  * callback fires <em>after</em> Jetty's content decoder factories have populated the {@code Accept-Encoding}
  * header.
@@ -61,8 +66,28 @@ final class OriginScopedHeadersListener implements Request.HeadersListener {
 
     private final Map<String, String> originHeaders;
 
+    private final HttpRequestSigner requestSigner;
+
+    private final Map<String, String> signedHeaders;
+
     OriginScopedHeadersListener(URI origin, Collection<String> scopedHeaderNames, Map<String, String> originHeaders) {
+        this(origin, scopedHeaderNames, originHeaders, null, Collections.emptyMap());
+    }
+
+    /**
+     * @param requestSigner signs each request to the origin, after the origin headers are applied; may be
+     *     {@code null}. Its {@code signedHeaderNames()} have to be among the scoped header names.
+     * @param signedHeaders the headers to pass to the signer
+     */
+    OriginScopedHeadersListener(
+            URI origin,
+            Collection<String> scopedHeaderNames,
+            Map<String, String> originHeaders,
+            HttpRequestSigner requestSigner,
+            Map<String, String> signedHeaders) {
         this.origin = origin;
+        this.requestSigner = requestSigner;
+        this.signedHeaders = signedHeaders;
         this.scopedHeaderNames = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         this.scopedHeaderNames.addAll(scopedHeaderNames);
         this.originHeaders = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
@@ -89,6 +114,12 @@ final class OriginScopedHeadersListener implements Request.HeadersListener {
                     headers.put(name, value);
                 }
             }));
+        }
+        if (requestSigner != null && target != null && TransporterUtils.isSameOrigin(origin, target)) {
+            // sign last: the signature replaces the one a redirect hop copied from the previous request
+            requestSigner
+                    .sign(request.getMethod(), target, signedHeaders)
+                    .forEach((name, value) -> request.headers(headers -> headers.put(name, value)));
         }
     }
 }

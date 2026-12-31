@@ -66,6 +66,7 @@ import org.eclipse.aether.transfer.NoTransporterException;
 import org.eclipse.aether.transfer.TransferCancelledException;
 import org.eclipse.aether.transfer.TransferEvent;
 import org.eclipse.aether.util.ConfigUtils;
+import org.eclipse.aether.util.connector.transport.http.HttpRequestSigner;
 import org.eclipse.aether.util.connector.transport.http.HttpTransporterUtils;
 import org.eclipse.jetty.client.Authentication;
 import org.eclipse.jetty.client.BasicAuthentication;
@@ -139,6 +140,8 @@ final class JettyTransporter extends AbstractTransporter implements HttpTranspor
 
     private final boolean preemptivePutAuth;
 
+    private final HttpRequestSigner requestSigner;
+
     private final boolean sendRfc9457Accept;
 
     private final boolean insecure;
@@ -186,7 +189,25 @@ final class JettyTransporter extends AbstractTransporter implements HttpTranspor
 
         this.basicServerAuthenticationResult = new AtomicReference<>(null);
         this.basicProxyAuthenticationResult = new AtomicReference<>(null);
-        this.client = createClient();
+        // with a request signer the repository credentials are signing keys, not HTTP authentication
+        HttpRequestSigner signer = HttpTransporterUtils.getHttpRequestSigner(session, repository);
+        boolean created = false;
+        try {
+            this.requestSigner = signer;
+            if (signer != null && "http".equalsIgnoreCase(repository.getProtocol())) {
+                LOGGER.warn(
+                        "Signing requests to repository {} over plain HTTP: the signature cannot leak the secret key,"
+                                + " but the request and any session token can be read and replayed in transit",
+                        repository.getId());
+            }
+            this.client = createClient();
+            created = true;
+        } finally {
+            if (!created && signer != null) {
+                // a transporter that failed to construct is never closed
+                signer.close();
+            }
+        }
     }
 
     private void mayApplyPreemptiveAuth(Request request) {
@@ -573,6 +594,10 @@ final class JettyTransporter extends AbstractTransporter implements HttpTranspor
             this.client.stop();
         } catch (Exception e) {
             throw new RuntimeException(e);
+        } finally {
+            if (requestSigner != null) {
+                requestSigner.close();
+            }
         }
     }
 
@@ -616,7 +641,7 @@ final class JettyTransporter extends AbstractTransporter implements HttpTranspor
             if (repoAuthContext != null && !tokenHeaders.contains(HttpHeader.AUTHORIZATION.asString())) {
                 String username = repoAuthContext.get(AuthenticationContext.USERNAME);
                 // authentication may carry no credentials at all (e.g. only SSL context)
-                if (username != null) {
+                if (username != null && requestSigner == null) {
                     String password = repoAuthContext.get(AuthenticationContext.PASSWORD);
                     if (password == null) {
                         password = "";
@@ -630,6 +655,9 @@ final class JettyTransporter extends AbstractTransporter implements HttpTranspor
                 }
             }
         }
+        // refuses token and configured headers the signer owns, so it has to run before the client is built
+        Map<String, String> signedHeaders =
+                HttpTransporterUtils.getSignedHeaders(requestSigner, tokenHeaders, headers, repository);
 
         SslContextFactory.Client sslContextFactory = new SslContextFactory.Client();
         if (insecure) {
@@ -760,7 +788,7 @@ final class JettyTransporter extends AbstractTransporter implements HttpTranspor
             if (redirectMode == RedirectMode.SAME_AUTHORITY) {
                 httpClient.getRequestListeners().addQueuedListener(new SameAuthorityRedirectGuard(baseUri));
             }
-            if (originScopedHeaders || !tokenHeaders.isEmpty()) {
+            if (originScopedHeaders || !tokenHeaders.isEmpty() || requestSigner != null) {
                 // Jetty's redirector copies the request headers onto every redirect hop it follows; scope configured
                 // headers (and preemptively applied Authorization) to the repository origin so a cross-origin redirect
                 // does not replay them to the redirect target. The copied redirect request passes through the
@@ -784,14 +812,18 @@ final class JettyTransporter extends AbstractTransporter implements HttpTranspor
                     }
                 }
                 scopedHeaderNames.addAll(tokenHeaders);
+                if (requestSigner != null) {
+                    // the signature never leaves the origin, and is computed again for each hop to it
+                    scopedHeaderNames.addAll(requestSigner.signedHeaderNames());
+                }
                 if (!scopedHeaderNames.isEmpty()) {
                     // reapplied on requests to the origin: redirect hops may have lost them (see listener)
                     HashMap<String, String> originHeaders = new HashMap<>(headers);
                     originHeaders.keySet().retainAll(scopedHeaderNames);
                     httpClient
                             .getRequestListeners()
-                            .addHeadersListener(
-                                    new OriginScopedHeadersListener(baseUri, scopedHeaderNames, originHeaders));
+                            .addHeadersListener(new OriginScopedHeadersListener(
+                                    baseUri, scopedHeaderNames, originHeaders, requestSigner, signedHeaders));
                 }
             }
 

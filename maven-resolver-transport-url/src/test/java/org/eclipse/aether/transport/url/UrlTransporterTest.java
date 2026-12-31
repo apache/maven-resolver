@@ -61,6 +61,11 @@ class UrlTransporterTest extends HttpTransporterTest {
     }
 
     @Override
+    protected boolean supportsRequestSigner() {
+        return false;
+    }
+
+    @Override
     protected boolean supportsRetryLogging() {
         return false;
     }

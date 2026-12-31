@@ -22,6 +22,7 @@ import java.net.URI;
 import java.util.Arrays;
 import java.util.Map;
 
+import org.eclipse.aether.util.connector.transport.http.AwsSigV4RequestSigner;
 import org.eclipse.jetty.client.HttpClient;
 import org.eclipse.jetty.client.Request;
 import org.junit.jupiter.api.AfterAll;
@@ -29,8 +30,10 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * UT for {@link OriginScopedHeadersListener}: configured headers (and preemptively applied {@code Authorization})
@@ -149,5 +152,53 @@ class OriginScopedHeadersListenerTest {
         subject.onHeaders(request);
         assertNull(request.getHeaders().get("Private-Token"));
         assertNotNull(request.getHeaders().get("Accept"));
+    }
+
+    private static OriginScopedHeadersListener signingListener() {
+        AwsSigV4RequestSigner signer =
+                new AwsSigV4RequestSigner("AKIDEXAMPLE", "secret".toCharArray(), null, "us-east-1", "s3");
+        return new OriginScopedHeadersListener(
+                ORIGIN,
+                Arrays.asList("Private-Token", "Authorization", "x-amz-date", "x-amz-content-sha256"),
+                Map.of("Private-Token", "t0ken"),
+                signer,
+                Map.of("Private-Token", "t0ken"));
+    }
+
+    @Test
+    void signsRequestsToTheOriginAfterReapplyingHeaders() {
+        // a redirect hop copy: the previous hop's signature is still there, the token is not
+        Request request = httpClient.newRequest("https://repo.example.com/maven2/a-1.0.jar");
+        request.headers(h -> {
+            h.add("Authorization", "AWS4-HMAC-SHA256 Credential=stale");
+            h.add("x-amz-date", "20000101T000000Z");
+        });
+
+        signingListener().onHeaders(request);
+
+        assertEquals("t0ken", request.getHeaders().get("Private-Token"));
+        String authorization = request.getHeaders().get("Authorization");
+        assertTrue(authorization.startsWith("AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/"), authorization);
+        assertTrue(authorization.contains("SignedHeaders=host;private-token;"), authorization);
+        assertNotEquals("20000101T000000Z", request.getHeaders().get("x-amz-date"));
+        assertEquals("UNSIGNED-PAYLOAD", request.getHeaders().get("x-amz-content-sha256"));
+    }
+
+    @Test
+    void leavesNoSignatureNorTokenOnOtherOrigins() {
+        Request request = httpClient.newRequest("https://cdn.example.net/pool/a-1.0.jar");
+        request.headers(h -> {
+            h.add("Authorization", "AWS4-HMAC-SHA256 Credential=stale");
+            h.add("x-amz-date", "20000101T000000Z");
+            h.add("x-amz-content-sha256", "UNSIGNED-PAYLOAD");
+            h.add("Private-Token", "t0ken");
+        });
+
+        signingListener().onHeaders(request);
+
+        assertNull(request.getHeaders().get("Authorization"));
+        assertNull(request.getHeaders().get("x-amz-date"));
+        assertNull(request.getHeaders().get("x-amz-content-sha256"));
+        assertNull(request.getHeaders().get("Private-Token"));
     }
 }

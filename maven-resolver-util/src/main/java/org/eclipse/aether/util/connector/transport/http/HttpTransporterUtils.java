@@ -372,6 +372,145 @@ public final class HttpTransporterUtils {
     }
 
     /**
+     * Getter for {@link ConfigurationProperties#HTTP_REQUEST_SIGNER}: the signer configured for the repository, or
+     * {@code null} when requests are not signed. For {@link ConfigurationProperties#HTTP_REQUEST_SIGNER_AWS_SIGV4}
+     * the repository's username and password are the access key and secret key; without repository authentication
+     * the {@code AWS_ACCESS_KEY_ID}, {@code AWS_SECRET_ACCESS_KEY} and {@code AWS_SESSION_TOKEN} environment
+     * variables are used. A repository authentication with only one of the two is an error. The region comes from
+     * {@link ConfigurationProperties#HTTP_AWS_REGION}, then the {@code AWS_REGION} and {@code AWS_DEFAULT_REGION}
+     * environment variables, then the default.
+     *
+     * @throws IllegalStateException if signing is configured but no credentials can be found, or the repository
+     *     authentication has only one of username and password
+     * @throws IllegalArgumentException if an unknown signer is configured
+     * @since 2.0.28
+     */
+    public static HttpRequestSigner getHttpRequestSigner(RepositorySystemSession session, RemoteRepository repository) {
+        try (AuthenticationContext authContext = AuthenticationContext.forRepository(session, repository)) {
+            return getHttpRequestSigner(session, repository, authContext);
+        }
+    }
+
+    /**
+     * Same as {@link #getHttpRequestSigner(RepositorySystemSession, RemoteRepository)}, with the repository
+     * authentication context the transport already holds: the signer reads the credentials from it instead of
+     * opening another one, and the caller still owns and closes the context.
+     *
+     * @param authContext the repository authentication context, may be {@code null} when the repository has no
+     *     authentication
+     * @since 2.0.28
+     */
+    public static HttpRequestSigner getHttpRequestSigner(
+            RepositorySystemSession session, RemoteRepository repository, AuthenticationContext authContext) {
+        String signer = ConfigUtils.getString(
+                session,
+                ConfigurationProperties.DEFAULT_HTTP_REQUEST_SIGNER,
+                ConfigurationProperties.HTTP_REQUEST_SIGNER + "." + repository.getId(),
+                ConfigurationProperties.HTTP_REQUEST_SIGNER);
+        if (ConfigurationProperties.HTTP_REQUEST_SIGNER_NONE.equals(signer)) {
+            return null;
+        }
+        if (ConfigurationProperties.HTTP_REQUEST_SIGNER_AWS_SIGV4.equals(signer)) {
+            String region = ConfigUtils.getString(
+                    session,
+                    null,
+                    ConfigurationProperties.HTTP_AWS_REGION + "." + repository.getId(),
+                    ConfigurationProperties.HTTP_AWS_REGION);
+            if (region == null) {
+                region = emptyToNull(System.getenv("AWS_REGION"));
+            }
+            if (region == null) {
+                region = emptyToNull(System.getenv("AWS_DEFAULT_REGION"));
+            }
+            if (region == null) {
+                region = ConfigurationProperties.DEFAULT_HTTP_AWS_REGION;
+            }
+            String service = ConfigUtils.getString(
+                    session,
+                    ConfigurationProperties.DEFAULT_HTTP_AWS_SERVICE,
+                    ConfigurationProperties.HTTP_AWS_SERVICE + "." + repository.getId(),
+                    ConfigurationProperties.HTTP_AWS_SERVICE);
+            if (authContext != null) {
+                String accessKey = authContext.get(AuthenticationContext.USERNAME);
+                // the context wipes its char[] values when it closes; the signer keeps its own copy
+                char[] secretKey = authContext.get(AuthenticationContext.PASSWORD, char[].class);
+                if (accessKey != null && secretKey != null) {
+                    return new AwsSigV4RequestSigner(accessKey, secretKey, null, region, service);
+                }
+                if (accessKey != null || secretKey != null) {
+                    throw new IllegalStateException("Repository " + repository.getId()
+                            + " is configured for AWS Signature V4 but its authentication has only a "
+                            + (accessKey != null ? "username (access key)" : "password (secret key)")
+                            + ": set both, or neither to use the AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY"
+                            + " environment variables");
+                }
+            }
+            String accessKey = System.getenv("AWS_ACCESS_KEY_ID");
+            String secretKey = System.getenv("AWS_SECRET_ACCESS_KEY");
+            if (accessKey == null || secretKey == null) {
+                throw new IllegalStateException("Repository " + repository.getId()
+                        + " is configured for AWS Signature V4 but has no credentials: set the repository"
+                        + " username (access key) and password (secret key), or the AWS_ACCESS_KEY_ID and"
+                        + " AWS_SECRET_ACCESS_KEY environment variables");
+            }
+            char[] secretKeyChars = secretKey.toCharArray();
+            try {
+                return new AwsSigV4RequestSigner(
+                        accessKey, secretKeyChars, emptyToNull(System.getenv("AWS_SESSION_TOKEN")), region, service);
+            } finally {
+                Arrays.fill(secretKeyChars, '\0');
+            }
+        }
+        throw new IllegalArgumentException(
+                "Unknown HTTP request signer '" + signer + "' configured for repository " + repository.getId());
+    }
+
+    /**
+     * Collects the headers a request signer has to cover, and refuses headers the signer owns. Call it once the
+     * token headers are in the configured headers (see {@link #putTokenHeaders(AuthenticationContext, Map)}):
+     * the result holds the token headers, the configured {@code x-amz-*} headers and a configured {@code Content-MD5},
+     * which are sent and signed; other configured headers are sent unsigned.
+     *
+     * @param signer the signer of the repository, may be {@code null}, then the result is empty
+     * @param tokenHeaders the names of the token headers, as returned by
+     *     {@link #putTokenHeaders(AuthenticationContext, Map)}
+     * @param headers the configured headers including the token headers
+     * @param repository the repository, used in the error message
+     * @return the headers to pass to {@link HttpRequestSigner#sign(String, java.net.URI, Map)}: immutable and
+     *     with case-insensitive names
+     * @throws IllegalArgumentException if a token header or a configured header has a name in
+     *     {@link HttpRequestSigner#signedHeaderNames()}: the signer sets those headers itself. The message names the
+     *     repository, the header and the signer, never a header value.
+     * @since 2.0.28
+     */
+    public static Map<String, String> getSignedHeaders(
+            HttpRequestSigner signer, Set<String> tokenHeaders, Map<?, ?> headers, RemoteRepository repository) {
+        if (signer == null) {
+            return Collections.emptyMap();
+        }
+        Map<String, String> signed = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (Map.Entry<?, ?> header : headers.entrySet()) {
+            String name = String.valueOf(header.getKey());
+            if (signer.signedHeaderNames().contains(name)) {
+                throw new IllegalArgumentException("Repository " + repository.getId() + " sets header " + name
+                        + (tokenHeaders.contains(name) ? " as a token header" : " in its HTTP headers")
+                        + ", but the request signer " + signer.getClass().getSimpleName()
+                        + " sets that header itself");
+            }
+            if (tokenHeaders.contains(name)
+                    || name.regionMatches(true, 0, "x-amz-", 0, 6)
+                    || "Content-MD5".equalsIgnoreCase(name)) {
+                signed.put(name, String.valueOf(header.getValue()));
+            }
+        }
+        return Collections.unmodifiableMap(signed);
+    }
+
+    private static String emptyToNull(String value) {
+        return value == null || value.isEmpty() ? null : value;
+    }
+
+    /**
      * Getter for {@link ConfigurationProperties#HTTP_PREEMPTIVE_AUTH}.
      */
     public static boolean isHttpPreemptiveAuth(RepositorySystemSession session, RemoteRepository repository) {
