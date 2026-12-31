@@ -20,8 +20,10 @@ package org.eclipse.aether.generator.sigstore;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.security.GeneralSecurityException;
 import java.security.cert.X509Certificate;
 import java.time.temporal.ChronoUnit;
@@ -117,7 +119,7 @@ final class SigstoreSignatureArtifactGenerator implements ArtifactGenerator {
                     ? KeylessSigner.builder().sigstoreStagingDefaults().build()
                     : KeylessSigner.builder().sigstorePublicDefaults().build()) {
                 for (Artifact artifact : artifactsToSign) {
-                    Path fileToSign = artifact.getPath();
+                    Path fileToSign = onDefaultFileSystem(artifact.getPath());
                     Path signatureTempFile = Files.createTempFile("signer-sigstore", "tmp");
                     signatureTempFiles.add(signatureTempFile);
 
@@ -170,6 +172,22 @@ final class SigstoreSignatureArtifactGenerator implements ArtifactGenerator {
         } catch (IOException e) {
             throw new UncheckedIOException("IO problem", e);
         }
+    }
+
+    /**
+     * Returns a path on the default file system with the content of the given path: the path itself if it is on the
+     * default file system, otherwise a temporary copy that is deleted when this generator is closed. This is needed
+     * because {@link KeylessSigner#signFile(Path)} reads the file with {@link Path#toFile()}, which is supported only
+     * on the default file system.
+     */
+    Path onDefaultFileSystem(Path path) throws IOException {
+        if (path.getFileSystem() == FileSystems.getDefault()) {
+            return path;
+        }
+        Path copy = Files.createTempFile("signer-sigstore", "tmp");
+        signatureTempFiles.add(copy);
+        Files.copy(path, copy, StandardCopyOption.REPLACE_EXISTING);
+        return copy;
     }
 
     private boolean isSignatureArtifact(Artifact artifact) {
