@@ -1105,6 +1105,37 @@ public final class ConflictResolverTest extends AbstractConflictResolverTest {
         assertEquals("2", path.get(0).getArtifact().getVersion());
     }
 
+    /**
+     * A conflict id that the graph reaches only below a node closing a conflict id cycle must not break
+     * resolution. Here x:1 -> y:1 -> x:2 closes the cycle on x, so z hangs below x:2 only. The sorted conflict
+     * ids still list z, while the path tree stops at x:2 and never records a path for z.
+     */
+    @ParameterizedTest
+    @MethodSource("conflictResolverSource")
+    void conflictIdOnlyReachableBelowCycleEntry(ConflictResolver conflictResolver) throws RepositoryException {
+        // root -> x:1 -> y:1 -> x:2 -> z:1
+        DependencyNode root = makeDependencyNode("some-group", "root", "1.0");
+        DependencyNode x1 = makeDependencyNode("some-group", "x", "1.0");
+        DependencyNode y1 = makeDependencyNode("some-group", "y", "1.0");
+        DependencyNode x2 = makeDependencyNode("some-group", "x", "2.0");
+        DependencyNode z1 = makeDependencyNode("some-group", "z", "1.0");
+        root.setChildren(mutableList(x1));
+        x1.setChildren(mutableList(y1));
+        y1.setChildren(mutableList(x2));
+        x2.setChildren(mutableList(z1));
+
+        DependencyNode result = transform(conflictResolver, root);
+
+        // x:1 is nearest so it wins, taking the losing x:2 and the z below it out of the graph
+        assertSame(root, result);
+        assertEquals(1, result.getChildren().size());
+        assertSame(x1, result.getChildren().get(0));
+        assertEquals(1, x1.getChildren().size());
+        assertSame(y1, x1.getChildren().get(0));
+        assertTrue(y1.getChildren().isEmpty(), "the losing x:2 must be gone");
+        assertTrue(find(result, "z").isEmpty(), "z must not survive below the losing x:2");
+    }
+
     private static List<DependencyNode> mutableList(DependencyNode... nodes) {
         return new ArrayList<>(Arrays.asList(nodes));
     }
