@@ -21,8 +21,11 @@ package org.eclipse.aether.internal.test.util.http;
 import java.io.File;
 import java.io.IOException;
 import java.net.DatagramSocket;
+import java.net.Inet6Address;
+import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.URI;
+import java.net.UnknownHostException;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -211,6 +214,14 @@ public class HttpServer {
         return "localhost";
     }
 
+    /**
+     * Returns the numeric form of {@link #getHost()}. It reaches the same server, but in URLs it is another authority.
+     */
+    public String getHostAddress() throws UnknownHostException {
+        InetAddress address = InetAddress.getByName(getHost());
+        return address instanceof Inet6Address ? "[" + address.getHostAddress() + "]" : address.getHostAddress();
+    }
+
     public int getHttpPort() {
         return httpConnector != null ? httpConnector.getLocalPort() : -1;
     }
@@ -281,6 +292,7 @@ public class HttpServer {
                 httpsConnector = new ServerConnector(server, tls, alpn, http2);
             }
 
+            httpsConnector.setHost(getHost());
             if (port != -1) {
                 httpsConnector.setPort(port);
             }
@@ -322,6 +334,7 @@ public class HttpServer {
                     createServerSslContextFactory(needClientAuth),
                     serverQuicConfig,
                     new HTTP3ServerConnectionFactory());
+            http3Connector.setHost(getHost());
             if (port != -1) {
                 http3Connector.setPort(port);
             }
@@ -352,8 +365,8 @@ public class HttpServer {
         ThreadLocalRandom random = ThreadLocalRandom.current();
         for (int i = 0; i < 100; i++) {
             int port = random.nextInt(10_000, 32_768);
-            try (ServerSocket tcp = new ServerSocket(port);
-                    DatagramSocket udp = new DatagramSocket(port)) {
+            try (ServerSocket tcp = new ServerSocket(port, 0, InetAddress.getByName(getHost()));
+                    DatagramSocket udp = new DatagramSocket(port, InetAddress.getByName(getHost()))) {
                 return port;
             } catch (IOException e) {
                 // taken or reserved for one of the protocols: try another candidate
@@ -454,6 +467,9 @@ public class HttpServer {
 
         server = new Server();
         httpConnector = new ServerConnector(server);
+        // Not the wildcard address: macOS may pick a port for it that another process already uses on 127.0.0.1,
+        // and requests to localhost then reach that process.
+        httpConnector.setHost(getHost());
         // always add the HTTP 1.1 connector
         server.addConnector(httpConnector);
 
