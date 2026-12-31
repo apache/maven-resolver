@@ -29,9 +29,11 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.eclipse.aether.ConfigurationProperties;
@@ -72,6 +74,7 @@ import org.eclipse.aether.spi.connector.RepositoryConnector;
 import org.eclipse.aether.spi.connector.filter.RemoteRepositoryFilter;
 import org.eclipse.aether.spi.io.PathProcessor;
 import org.eclipse.aether.spi.resolution.ArtifactResolverPostProcessor;
+import org.eclipse.aether.spi.resolution.ArtifactResolverPreProcessor;
 import org.eclipse.aether.spi.synccontext.SyncContextFactory;
 import org.eclipse.aether.transfer.ArtifactFilteredOutException;
 import org.eclipse.aether.transfer.ArtifactNotFoundException;
@@ -154,6 +157,8 @@ public class DefaultArtifactResolver implements ArtifactResolver {
 
     private final OfflineController offlineController;
 
+    private final Map<String, ArtifactResolverPreProcessor> artifactResolverPreProcessors;
+
     private final Map<String, ArtifactResolverPostProcessor> artifactResolverPostProcessors;
 
     private final RemoteRepositoryFilterManager remoteRepositoryFilterManager;
@@ -169,6 +174,7 @@ public class DefaultArtifactResolver implements ArtifactResolver {
             RemoteRepositoryManager remoteRepositoryManager,
             SyncContextFactory syncContextFactory,
             OfflineController offlineController,
+            Map<String, ArtifactResolverPreProcessor> artifactResolverPreProcessors,
             Map<String, ArtifactResolverPostProcessor> artifactResolverPostProcessors,
             RemoteRepositoryFilterManager remoteRepositoryFilterManager) {
         this.pathProcessor = requireNonNull(pathProcessor, "path processor cannot be null");
@@ -182,6 +188,8 @@ public class DefaultArtifactResolver implements ArtifactResolver {
                 requireNonNull(remoteRepositoryManager, "remote repository provider cannot be null");
         this.syncContextFactory = requireNonNull(syncContextFactory, "sync context factory cannot be null");
         this.offlineController = requireNonNull(offlineController, "offline controller cannot be null");
+        this.artifactResolverPreProcessors =
+                requireNonNull(artifactResolverPreProcessors, "artifact resolver pre-processors cannot be null");
         this.artifactResolverPostProcessors =
                 requireNonNull(artifactResolverPostProcessors, "artifact resolver post-processors cannot be null");
         this.remoteRepositoryFilterManager =
@@ -203,9 +211,29 @@ public class DefaultArtifactResolver implements ArtifactResolver {
             throws ArtifactResolutionException {
         requireNonNull(session, "session cannot be null");
         requireNonNull(requests, "requests cannot be null");
-        Collection<Artifact> artifacts = new ArrayList<>(requests.size());
+
+        List<ArtifactRequest> extraReqs = new ArrayList<>();
+        if (!artifactResolverPreProcessors.isEmpty()) {
+            // skip extras for already requested artifacts: they would be resolved (and downloaded) twice
+            Set<Artifact> requested = new HashSet<>();
+            requests.forEach(r -> requested.add(r.getArtifact()));
+            // pre-processors get a view only: they must not alter caller-provided requests
+            Collection<? extends ArtifactRequest> view = Collections.unmodifiableCollection(requests);
+            for (ArtifactResolverPreProcessor preProcessor : artifactResolverPreProcessors.values()) {
+                for (ArtifactRequest extraReq : preProcessor.preProcessExtraRequests(session, view)) {
+                    if (requested.add(extraReq.getArtifact())) {
+                        extraReqs.add(extraReq);
+                    }
+                }
+            }
+        }
+
+        // extra requests are downloaded and registered too, so they must be locked as well
+        List<ArtifactRequest> lockedReqs = new ArrayList<>(requests);
+        lockedReqs.addAll(extraReqs);
+        Collection<Artifact> artifacts = new ArrayList<>(lockedReqs.size());
         SystemDependencyScope systemDependencyScope = session.getSystemDependencyScope();
-        for (ArtifactRequest request : requests) {
+        for (ArtifactRequest request : lockedReqs) {
             if (systemDependencyScope != null && systemDependencyScope.getSystemPath(request.getArtifact()) != null) {
                 continue;
             }
@@ -214,7 +242,7 @@ public class DefaultArtifactResolver implements ArtifactResolver {
 
         try (SyncContext shared = new CloseOnceSyncContext(syncContextFactory.newInstance(session, true));
                 SyncContext exclusive = new CloseOnceSyncContext(syncContextFactory.newInstance(session, false))) {
-            return resolve(shared, exclusive, artifacts, session, requests);
+            return resolve(shared, exclusive, artifacts, session, requests, extraReqs);
         }
     }
 
@@ -224,7 +252,8 @@ public class DefaultArtifactResolver implements ArtifactResolver {
             SyncContext exclusive,
             Collection<Artifact> subjects,
             RepositorySystemSession session,
-            Collection<? extends ArtifactRequest> requests)
+            Collection<? extends ArtifactRequest> requests,
+            Collection<? extends ArtifactRequest> extraRequests)
             throws ArtifactResolutionException {
         SystemDependencyScope systemDependencyScope = session.getSystemDependencyScope();
         SyncContext current = shared;
@@ -233,7 +262,10 @@ public class DefaultArtifactResolver implements ArtifactResolver {
                 current.acquire(subjects, null);
 
                 boolean failures = false;
+                final List<ArtifactRequest> allRequests = new ArrayList<>(requests);
+                allRequests.addAll(extraRequests);
                 final List<ArtifactResult> results = new ArrayList<>(requests.size());
+                final List<ArtifactResult> allResults = new ArrayList<>(allRequests.size());
                 final boolean simpleLrmInterop =
                         ConfigUtils.getBoolean(session, DEFAULT_SIMPLE_LRM_INTEROP, CONFIG_PROP_SIMPLE_LRM_INTEROP);
                 final LocalRepositoryManager lrm = session.getLocalRepositoryManager();
@@ -242,11 +274,17 @@ public class DefaultArtifactResolver implements ArtifactResolver {
                 // filter != null: means "filtering applied", if null no filtering applied (behave as before)
                 final RemoteRepositoryFilter filter = remoteRepositoryFilterManager.getRemoteRepositoryFilter(session);
 
-                for (ArtifactRequest request : requests) {
-                    RequestTrace trace = RequestTrace.newChild(request.getTrace(), request);
+                // allRequests are caller requests followed by extra requests: position tells which is which
+                for (int i = 0; i < allRequests.size(); i++) {
+                    final ArtifactRequest request = allRequests.get(i);
+                    final boolean extra = i >= requests.size();
+                    final RequestTrace trace = RequestTrace.newChild(request.getTrace(), request);
 
                     ArtifactResult result = new ArtifactResult(request);
-                    results.add(result);
+                    allResults.add(result);
+                    if (!extra) {
+                        results.add(result);
+                    }
 
                     Artifact artifact = request.getArtifact();
 
@@ -260,7 +298,9 @@ public class DefaultArtifactResolver implements ArtifactResolver {
                         // unhosted artifact, just validate file
                         Path path = Paths.get(localPath);
                         if (!Files.isRegularFile(path)) {
-                            failures = true;
+                            if (!extra) {
+                                failures = true;
+                            }
                             result.addException(
                                     ArtifactResult.NO_REPOSITORY, new ArtifactNotFoundException(artifact, localPath));
                         } else {
@@ -467,15 +507,19 @@ public class DefaultArtifactResolver implements ArtifactResolver {
 
                 for (ArtifactResolverPostProcessor artifactResolverPostProcessor :
                         artifactResolverPostProcessors.values()) {
-                    artifactResolverPostProcessor.postProcess(session, results);
+                    artifactResolverPostProcessor.postProcess(session, allResults);
                 }
 
-                for (ArtifactResult result : results) {
-                    ArtifactRequest request = result.getRequest();
+                for (int i = 0; i < allResults.size(); i++) {
+                    final ArtifactResult result = allResults.get(i);
+                    final boolean extra = i >= requests.size();
+                    final ArtifactRequest request = result.getRequest();
 
-                    Artifact artifact = result.getArtifact();
+                    final Artifact artifact = result.getArtifact();
                     if (artifact == null || artifact.getPath() == null) {
-                        failures = true;
+                        if (!extra) {
+                            failures = true;
+                        }
                         if (result.getExceptions().isEmpty()) {
                             Exception exception =
                                     new ArtifactNotFoundException(request.getArtifact(), (RemoteRepository) null);
