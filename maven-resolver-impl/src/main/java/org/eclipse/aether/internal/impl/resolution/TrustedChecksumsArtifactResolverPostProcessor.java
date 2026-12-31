@@ -24,6 +24,9 @@ import javax.inject.Singleton;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -34,6 +37,7 @@ import org.eclipse.aether.Keys;
 import org.eclipse.aether.RepositorySystemSession;
 import org.eclipse.aether.artifact.Artifact;
 import org.eclipse.aether.repository.ArtifactRepository;
+import org.eclipse.aether.repository.WorkspaceRepository;
 import org.eclipse.aether.resolution.ArtifactResult;
 import org.eclipse.aether.spi.checksums.TrustedChecksumsSource;
 import org.eclipse.aether.spi.connector.checksum.ChecksumAlgorithmFactory;
@@ -216,6 +220,9 @@ public final class TrustedChecksumsArtifactResolverPostProcessor extends Artifac
             List<ChecksumAlgorithmFactory> checksumAlgorithmFactories) {
         Artifact artifact = artifactResult.getArtifact();
         ArtifactRepository artifactRepository = artifactResult.getRepository();
+        if (isWorkspaceDirectory(artifactResult)) {
+            return; // there is no checksum to record
+        }
         try {
             final Map<String, String> calculatedChecksums =
                     ChecksumAlgorithmHelper.calculate(artifact.getPath(), checksumAlgorithmFactories);
@@ -253,8 +260,14 @@ public final class TrustedChecksumsArtifactResolverPostProcessor extends Artifac
         boolean validated = false;
         try {
             // full set: calculate all algorithms we were asked for
-            final Map<String, String> calculatedChecksums =
-                    ChecksumAlgorithmHelper.calculate(artifact.getPath(), checksumAlgorithmFactories);
+            final Map<String, String> calculatedChecksums;
+            if (isWorkspaceDirectory(artifactResult)) {
+                // Do not skip it: it must not replace an artifact that has a trusted checksum, so let it match none.
+                calculatedChecksums = new HashMap<>();
+                checksumAlgorithmFactories.forEach(f -> calculatedChecksums.put(f.getName(), null));
+            } else {
+                calculatedChecksums = ChecksumAlgorithmHelper.calculate(artifact.getPath(), checksumAlgorithmFactories);
+            }
 
             for (Map.Entry<String, TrustedChecksumsSource> entry : trustedChecksumsSources.entrySet()) {
                 final String trustedSourceName = entry.getKey();
@@ -296,7 +309,9 @@ public final class TrustedChecksumsArtifactResolverPostProcessor extends Artifac
                                             "Trusted Checksums Source: " + trustedSourceName,
                                             trustedChecksum,
                                             ChecksumPolicy.ChecksumKind.PROVIDED.name(),
-                                            calculatedChecksum));
+                                            calculatedChecksum != null
+                                                    ? calculatedChecksum
+                                                    : "none, " + artifact.getPath() + " is not a file"));
                             valid = false;
                         }
                     }
@@ -315,5 +330,15 @@ public final class TrustedChecksumsArtifactResolverPostProcessor extends Artifac
             throw new UncheckedIOException(e);
         }
         return valid;
+    }
+
+    /**
+     * Before the package phase, a workspace returns the classes directory of a project, which does not exist if the
+     * project has no sources. If the path cannot be examined this is {@code false}, so reading it reports the error.
+     */
+    private static boolean isWorkspaceDirectory(ArtifactResult artifactResult) {
+        Path path = artifactResult.getArtifact().getPath();
+        return artifactResult.getRepository() instanceof WorkspaceRepository
+                && (Files.isDirectory(path) || Files.notExists(path));
     }
 }
