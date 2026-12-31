@@ -34,6 +34,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -440,7 +441,10 @@ final class JettyTransporter extends AbstractTransporter implements HttpTranspor
     }
 
     private static Function<String, String> headerGetter(Response response) {
-        return s -> response.getHeaders().get(s);
+        return s -> {
+            List<String> values = response.getHeaders().getValuesList(s);
+            return values.isEmpty() ? null : String.join(",", values);
+        };
     }
 
     @Override

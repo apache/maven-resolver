@@ -31,8 +31,10 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.StringJoiner;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.zip.GZIPInputStream;
@@ -309,7 +311,7 @@ public class UrlTransporter extends AbstractTransporter implements HttpTransport
         int responseCode = con.getResponseCode();
         if (responseCode == HttpURLConnection.HTTP_OK) {
             if (task != null) {
-                Map<String, String> checksums = checksumExtractor.extractChecksums(con::getHeaderField);
+                Map<String, String> checksums = checksumExtractor.extractChecksums(headerGetter(con));
                 if (checksums != null && !checksums.isEmpty()) {
                     checksums.forEach(task::setChecksum);
                 }
@@ -387,5 +389,26 @@ public class UrlTransporter extends AbstractTransporter implements HttpTransport
 
     private String basicAuthorization(String credentials) {
         return AUTH_SCHEME_BASIC + " " + Base64.getEncoder().encodeToString(credentials.getBytes(authEncoding));
+    }
+
+    /**
+     * Header getter that combines repeated header lines with commas; {@link HttpURLConnection#getHeaderField(String)}
+     * returns only the last one.
+     */
+    private static Function<String, String> headerGetter(HttpURLConnection con) {
+        return name -> {
+            StringJoiner values = null;
+            for (Map.Entry<String, List<String>> header : con.getHeaderFields().entrySet()) {
+                if (name.equalsIgnoreCase(header.getKey())) {
+                    for (String value : header.getValue()) {
+                        if (values == null) {
+                            values = new StringJoiner(",");
+                        }
+                        values.add(value);
+                    }
+                }
+            }
+            return values != null ? values.toString() : null;
+        };
     }
 }

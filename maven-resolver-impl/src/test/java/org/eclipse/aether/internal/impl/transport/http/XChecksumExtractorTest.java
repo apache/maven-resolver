@@ -174,4 +174,57 @@ class XChecksumExtractorTest {
         assertEquals(1, result.size());
         assertEquals(SHA1, result.get(Sha1ChecksumAlgorithmFactory.NAME));
     }
+
+    @Test
+    void repeatedCentralHeaderKeepsFirstValue() {
+        // a repeated single-value header arrives comma-joined from the transport
+        headers.put("x-checksum-sha1", SHA1 + ", 0000000000000000000000000000000000000000");
+        Map<String, String> result = extract();
+        assertEquals(1, result.size());
+        assertEquals(SHA1, result.get(Sha1ChecksumAlgorithmFactory.NAME));
+    }
+
+    // base64 of the MD5 bytes, as Google Cloud Storage sends it
+    private static final String MD5_BASE64 = "mtDY40gnZ8Ei6F+DVnuM5g==";
+
+    @Test
+    void googHashCombinedLines() {
+        // two x-goog-hash lines, combined with a comma by the transport
+        headers.put("x-goog-hash", "crc32c=8IqFOQ==,md5=" + MD5_BASE64);
+        Map<String, String> result = extract();
+        assertEquals(1, result.size());
+        assertEquals(MD5, result.get(Md5ChecksumAlgorithmFactory.NAME));
+    }
+
+    @Test
+    void googHashSingleLineWithSpace() {
+        headers.put("X-Goog-Hash", "crc32c=8IqFOQ==, md5=" + MD5_BASE64);
+        Map<String, String> result = extract();
+        assertEquals(1, result.size());
+        assertEquals(MD5, result.get(Md5ChecksumAlgorithmFactory.NAME));
+    }
+
+    @Test
+    void googHashCrc32cOnly() {
+        // composite objects carry no MD5
+        headers.put("x-goog-hash", "crc32c=8IqFOQ==");
+        assertNull(extract());
+    }
+
+    @Test
+    void googHashMalformedMd5() {
+        headers.put("x-goog-hash", "md5=not base64!");
+        assertNull(extract());
+        headers.put("x-goog-hash", "md5=AAAA");
+        assertNull(extract());
+    }
+
+    @Test
+    void centralWinsOverGoogHash() {
+        headers.put("x-checksum-sha1", SHA1);
+        headers.put("x-goog-hash", "md5=AAAAAAAAAAAAAAAAAAAAAA==");
+        Map<String, String> result = extract();
+        assertEquals(1, result.size());
+        assertEquals(SHA1, result.get(Sha1ChecksumAlgorithmFactory.NAME));
+    }
 }

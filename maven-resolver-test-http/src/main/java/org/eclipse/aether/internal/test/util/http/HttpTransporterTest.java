@@ -1577,6 +1577,15 @@ public abstract class HttpTransporterTest {
     }
 
     @Test
+    protected void testGet_Checksums_XGoogHash() throws Exception {
+        httpServer.setChecksumHeader(HttpServer.ChecksumHeader.X_GOOG_HASH);
+        GetTask task = new GetTask(URI.create("repo/file.txt"));
+        transporter.get(task);
+        assertEquals("test", task.getDataString());
+        assertEquals("098f6bcd4621d373cade4e832627b4f6", task.getChecksums().get("MD5"));
+    }
+
+    @Test
     protected void testGet_FileHandleLeak() throws Exception {
         for (int i = 0; i < 100; i++) {
             File file = tempFile("failure");
